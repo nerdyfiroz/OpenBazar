@@ -1260,6 +1260,28 @@ router.put('/change-password', authenticate, [
   }
 });
 
+// Public seller list for the sitemap (no auth required).
+// Returns ONLY approved sellers, and only the fields a sitemap needs
+// (_id + updatedAt). No names, emails, phones or documents - the public
+// /seller/:id profile is the place for storefront details. The old
+// sitemap fetched this path and always got 404, so seller storefronts
+// were never in any sitemap.
+router.get('/sellers/public', async (req, res) => {
+  try {
+    const sellers = await User.find({
+      role: 'seller',
+      'sellerApplication.status': 'approved',
+    })
+      .select('_id updatedAt')
+      .sort({ updatedAt: -1 })
+      .limit(5000)
+      .lean();
+    res.json(sellers.map((s) => ({ _id: s._id, updatedAt: s.updatedAt })));
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
 // Public seller profile (no auth required)
 router.get('/seller/:id', async (req, res) => {
   try {

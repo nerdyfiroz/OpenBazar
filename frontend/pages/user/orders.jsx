@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import MarketplaceLayout from '../../components/MarketplaceLayout';
+import SEO from '../../components/SEO';
 import { useStore } from '../../components/StoreProvider';
 import { resolveImageSrc } from '../../utils/resolveImageSrc';
 import SmartImage from '../../components/SmartImage';
@@ -138,6 +139,7 @@ export default function UserOrders() {
 
   return (
     <MarketplaceLayout>
+      <SEO title="My Orders" description="Track and manage your OpenBazar orders." canonical="/user/orders" noindex />
       <main className="mx-auto max-w-4xl px-4 py-8">
         <div className="mb-6 flex items-center justify-between gap-3">
           <h1 className="text-3xl font-black">My Orders</h1>

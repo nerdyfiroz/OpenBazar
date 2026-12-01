@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import MarketplaceLayout from '../../components/MarketplaceLayout';
+import SEO from '../../components/SEO';
 import Link from 'next/link';
 import { FraudBadge, FraudCheckDetail } from '../../components/FraudBadge';
 import { resolveImageSrc } from '../../utils/resolveImageSrc';
@@ -763,6 +764,7 @@ export default function AdminDashboard() {
 
   return (
     <MarketplaceLayout>
+      <SEO title="Admin Dashboard" description="OpenBazar admin dashboard." canonical="/admin/dashboard" noindex />
       <main className="max-w-6xl mx-auto p-4 space-y-6">
       <h1 className="text-2xl font-bold">Admin Dashboard</h1>
       <Link href="/admin/fraud-check" className="inline-flex items-center gap-2 rounded-xl bg-[#14532D] px-4 py-2 text-sm font-bold text-white hover:opacity-90">

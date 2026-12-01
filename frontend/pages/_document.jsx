@@ -7,6 +7,9 @@ export default function Document() {
     <Html lang="en-BD" dir="ltr">
       <Head>
         <meta charSet="utf-8" />
+        {/* Viewport: required for mobile-first indexing. Next.js does not
+          emit this for the pages router, so it is set here explicitly. */}
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
 
         {/* ── Theme color (browser tab / mobile toolbar) ── */}
@@ -53,11 +56,15 @@ export default function Document() {
               name: 'OpenBazar',
               alternateName: 'OpenBazar Bangladesh',
               url: SITE_URL,
-              logo: `${SITE_URL}/api/logo`,
-              sameAs: [
-                'https://www.facebook.com/OpenBazarBD',
-                'https://twitter.com/OpenBazarBD',
-              ],
+              // Static logo file (copy of the repo's banner.png). /api/logo
+              // serves new-logo.png (1536x1024, dark neon) — kept for the
+              // header/favicon; the Organization logo uses the clean banner.
+              logo: `${SITE_URL}/logo.png`,
+              // NOTE: no sameAs — no verified OpenBazar Facebook/X/Instagram
+              // account exists in the repo or footer. Add sameAs entries
+              // only for social profiles that really exist; the previous
+              // facebook.com/OpenBazarBD and twitter.com/OpenBazarBD
+              // links were invented and have been removed.
               contactPoint: {
                 '@type': 'ContactPoint',
                 contactType: 'Customer Support',

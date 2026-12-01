@@ -144,34 +144,16 @@ export default function Home({
     }
   };
 
-  const siteUrl = getSiteUrl();
-  const homeJsonLd = [
-    {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      name: 'OpenBazar',
-      url: siteUrl,
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      name: 'OpenBazar',
-      url: siteUrl,
-      potentialAction: {
-        '@type': 'SearchAction',
-        target: `${siteUrl}/category?q={search_term_string}`,
-        'query-input': 'required name=search_term_string'
-      }
-    }
-  ];
+  // Organization + WebSite/SearchAction JSON-LD live globally in
+  // _document.jsx — they were duplicated here, which emits the same
+  // schema twice on the homepage. Do not re-add them on this page.
 
   return (
     <MarketplaceLayout>
       <SEO
-        title="OpenBazar — Online Shopping Marketplace in Bangladesh"
+        title="Online Shopping Marketplace in Bangladesh"
         description="Shop electronics, fashion, beauty, home & groceries from sellers on OpenBazar. Cash on Delivery, bKash, Nagad & Rocket, with delivery across Bangladesh."
         canonical="/"
-        jsonLd={homeJsonLd}
       />
 
       {/* ── Top Hero Bento Showcase ── */}

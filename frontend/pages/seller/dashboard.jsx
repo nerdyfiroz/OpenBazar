@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { FraudBadge, FraudCheckDetail } from '../../components/FraudBadge';
 import MarketplaceLayout from '../../components/MarketplaceLayout';
+import SEO from '../../components/SEO';
 import { resolveImageSrc } from '../../utils/resolveImageSrc';
 import SmartImage from '../../components/SmartImage';
 import { useStore } from '../../components/StoreProvider';
@@ -329,6 +330,7 @@ export default function SellerDashboard() {
 
   return (
     <MarketplaceLayout>
+      <SEO title="Seller Dashboard" description="Manage your OpenBazar store, orders and payouts." canonical="/seller/dashboard" noindex />
       <main className="mx-auto max-w-7xl px-4 py-8">
 
         {/* Header */}

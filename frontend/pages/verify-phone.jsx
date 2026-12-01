@@ -15,6 +15,7 @@ export default function VerifyPhonePage() {
         title="Mobile Verification"
         description="Verify your mobile phone number on OpenBazar using our instant OTP verification portal."
         canonical="/verify-phone"
+        noindex
       />
 
       <main style={{ maxWidth: 880, margin: '36px auto', padding: '0 16px' }}>

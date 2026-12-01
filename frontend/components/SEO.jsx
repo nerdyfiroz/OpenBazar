@@ -48,7 +48,14 @@ export default function SEO({
 }) {
   const fullTitle = title ? `${title} | ${SITE_NAME}` : `${SITE_NAME} — Online Marketplace in Bangladesh`;
   const canon = canonical ? toAbsoluteUrl(canonical) : SITE_URL;
-  const ogImage = image ? toAbsoluteUrl(image) : (noDefaultImage ? '' : toAbsoluteUrl('/api/logo'));
+  // Default OG image is a real 1200x630 file (frontend/public/og-image.jpg,
+  // built from the repo's banner.png logo). The old default, /api/logo,
+  // is a 1536x1024 PNG, so the og:image:width/height 1200x630 tags that
+  // were emitted for it were false. Width/height are now emitted ONLY
+  // for the default image; a custom image (e.g. a product photo) gets
+  // no dimension tags rather than a guessed size.
+  const isDefaultImage = !image && !noDefaultImage;
+  const ogImage = image ? toAbsoluteUrl(image) : (noDefaultImage ? '' : toAbsoluteUrl('/og-image.jpg'));
 
   const metaDescription = description
     || 'Shop electronics, fashion, beauty, home & groceries from sellers on OpenBazar. Cash on Delivery, bKash, Nagad & Rocket, with delivery across Bangladesh.';
@@ -98,8 +105,8 @@ export default function SEO({
       {ogImage && (
         <>
           <meta property="og:image" content={ogImage} />
-          <meta property="og:image:width" content="1200" />
-          <meta property="og:image:height" content="630" />
+          {isDefaultImage && <meta property="og:image:width" content="1200" />}
+          {isDefaultImage && <meta property="og:image:height" content="630" />}
           <meta property="og:image:alt" content={`${SITE_NAME} — ${title || 'Online Marketplace Bangladesh'}`} />
         </>
       )}
@@ -108,10 +115,19 @@ export default function SEO({
       {publishedTime && <meta property="article:published_time" content={publishedTime} />}
       {modifiedTime && <meta property="article:modified_time" content={modifiedTime} />}
 
-      {/* ── Twitter Card ── */}
+      {/* ── Site verification (add real values here once Firoz has them) ──
+        Google Search Console:  <meta name="google-site-verification" content="PASTE_REAL_CODE" />
+        Bing Webmaster Tools:   <meta name="msvalidate.01" content="PASTE_REAL_CODE" />
+        Facebook domain verify: <meta name="facebook-domain-verification" content="PASTE_REAL_CODE" />
+        Do NOT invent a code — a wrong/placeholder code fails verification
+        and can look like a hijack attempt. Add each line only after the
+        matching property is created in that platform's console. */}
+
+      {/* ── Twitter Card ──
+        No twitter:site / twitter:creator: no verified OpenBazar X/Twitter
+        handle exists in the repo or footer. Add them only once a real
+        handle is confirmed; an invented @OpenBazarBD would be false. */}
       <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:site" content="@OpenBazarBD" />
-      <meta name="twitter:creator" content="@OpenBazarBD" />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={metaDescription} />
       {ogImage && <meta name="twitter:image" content={ogImage} />}

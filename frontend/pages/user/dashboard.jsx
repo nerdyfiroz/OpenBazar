@@ -165,7 +165,7 @@ export default function UserDashboard() {
 
   return (
     <MarketplaceLayout>
-      <SEO title="My Account — OpenBazar" description="Manage your buyer account and orders." canonical="/user/dashboard" noindex />
+      <SEO title="My Account" description="Manage your buyer account and orders." canonical="/user/dashboard" noindex />
 
       <main className="mx-auto max-w-5xl px-4 py-8 md:px-6 space-y-6">
 

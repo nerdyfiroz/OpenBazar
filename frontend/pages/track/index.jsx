@@ -28,7 +28,7 @@ export default function TrackLookup() {
 
   return (
     <MarketplaceLayout>
-      <SEO title={t('trackOrderTitle', lang)} description="Track your OpenBazar order by order ID." canonical="/track" noindex />
+      <SEO title={t('trackOrderTitle', lang)} description="Track your OpenBazar order by order ID." canonical="/track" />
       <main className="mx-auto max-w-xl px-4 py-12">
         <h1 className="text-3xl font-black text-slate-900">{t('trackLookupTitle', lang)}</h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-500">{t('trackLookupDesc', lang)}</p>

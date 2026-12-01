@@ -100,7 +100,7 @@ export default function SellerOrdersPage() {
 
   return (
     <MarketplaceLayout>
-      <SEO title="Seller Orders — OpenBazar" description="Manage incoming customer orders" canonical="/seller/orders" noindex />
+      <SEO title="Seller Orders" description="Manage incoming customer orders" canonical="/seller/orders" noindex />
 
       <main className="mx-auto max-w-6xl px-4 py-8 md:px-6 space-y-6">
         

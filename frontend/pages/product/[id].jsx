@@ -210,7 +210,9 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
 
   const siteUrl = getSiteUrl();
   const canonical = product?._id ? `${siteUrl}/product/${product._id}` : `${siteUrl}/product/${id || ''}`;
-  const title = product ? `${product.name} — Buy Online on OpenBazar` : 'Product Details';
+  // Title: product name + price in BDT. SEO.jsx appends "| OpenBazar",
+  // so the brand is not repeated here (the old title doubled it).
+  const title = product ? `${product.name} — ৳${Number(basePrice).toLocaleString('en-IN')}` : 'Product Details';
   const description = product?.description
     ? String(product.description).slice(0, 160)
     : 'Shop genuine products with verified seller protection, cash on delivery, and express shipping in Bangladesh.';
@@ -223,28 +225,45 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
   // reviews — a product with no reviews gets no rating at all, never a
   // default. Price is the base selling price (discountPrice ?? price),
   // not a variant-selected price.
-  const productJsonLd = product ? {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    ...(ogImage ? { image: ogImage } : {}),
-    ...(product.description ? { description: String(product.description).slice(0, 500) } : {}),
-    ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
-    offers: {
-      '@type': 'Offer',
-      priceCurrency: 'BDT',
-      price: basePrice,
-      availability: isOutOfStock ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
-      url: canonical
+  const productJsonLd = product ? [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.name,
+      ...(ogImage ? { image: ogImage } : {}),
+      ...(product.description ? { description: String(product.description).slice(0, 500) } : {}),
+      ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'BDT',
+        price: basePrice,
+        availability: isOutOfStock ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+        url: canonical
+      },
+      ...(hasReviews ? {
+        aggregateRating: {
+          '@type': 'AggregateRating',
+          ratingValue: Number(product.rating || 0),
+          reviewCount: Number(product.numReviews || 0)
+        }
+      } : {})
     },
-    ...(hasReviews ? {
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: Number(product.rating || 0),
-        reviewCount: Number(product.numReviews || 0)
-      }
-    } : {})
-  } : null;
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: siteUrl },
+        { '@type': 'ListItem', position: 2, name: 'Shop', item: `${siteUrl}/category` },
+        ...(product.category ? [{
+          '@type': 'ListItem',
+          position: 3,
+          name: product.category,
+          item: `${siteUrl}/category?category=${encodeURIComponent(product.category)}`
+        }] : []),
+        { '@type': 'ListItem', position: product.category ? 4 : 3, name: product.name, item: canonical }
+      ]
+    }
+  ] : null;
 
   if (!product) {
     return (

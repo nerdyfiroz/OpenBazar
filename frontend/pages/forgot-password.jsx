@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import MarketplaceLayout from '../components/MarketplaceLayout';
+import SEO from '../components/SEO';
 import PremiumPasswordInput from '../components/PremiumPasswordInput';
 import { getApiBase } from '../utils/apiBase';
 const API_BASE = getApiBase();
@@ -96,6 +97,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <MarketplaceLayout>
+      <SEO title="Reset Password" description="Reset your OpenBazar password with an email OTP." canonical="/forgot-password" noindex />
       <main className="mx-auto max-w-md px-4 py-10">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-2xl font-black">Reset Your Password</h1>

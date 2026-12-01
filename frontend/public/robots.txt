@@ -1,5 +1,10 @@
 # robots.txt — OpenBazar
 # https://open-bazar.me
+# Applies to Google, Bing and every other crawler. Bing reads robots +
+# sitemap + Open Graph the same way Google does — there is no separate
+# Bing-only file. Verification codes (Search Console / Bing Webmaster /
+# Facebook) are NOT put here; they go in <head> once Firoz has the real
+# values (see the comment in frontend/components/SEO.jsx).
 
 User-agent: *
 Allow: /
@@ -8,20 +13,28 @@ Allow: /
 Allow: /category
 Allow: /product/
 Allow: /seller/
+Allow: /vouchers
 Allow: /about
 Allow: /contact
 Allow: /become-seller
 
-# Block admin and private pages
+# Block admin, seller-account and private pages
 Disallow: /admin/
+Disallow: /seller/dashboard
+Disallow: /seller/orders
+Disallow: /seller/vouchers
 Disallow: /api/
 Disallow: /user/
 Disallow: /checkout
 Disallow: /cart
 Disallow: /order-success
+# /track (the public order-lookup form) is crawlable and in the sitemap;
+# only order-specific /track/<id> pages are blocked.
 Disallow: /track/
+Disallow: /invoice/
 Disallow: /login
 Disallow: /verify-email
+Disallow: /verify-phone
 Disallow: /forgot-password
 
 # Block low-value filter URL combinations (prevent crawl budget waste)

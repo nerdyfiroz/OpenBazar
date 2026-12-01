@@ -87,7 +87,7 @@ export default function VoucherCentre() {
 
   return (
     <MarketplaceLayout>
-      <SEO title="Voucher Centre — OpenBazar" description="Collect platform and seller vouchers. Apply up to 1 platform + 1 seller voucher per order." canonical="/vouchers" />
+      <SEO title="Voucher Centre" description="Collect platform and seller vouchers. Apply up to 1 platform + 1 seller voucher per order." canonical="/vouchers" />
 
       <div style={{ minHeight: '100vh', background: '#FFFBF2', paddingBottom: 60 }}>
         <div style={{ background: 'linear-gradient(135deg, #14532D, #EA580C)', padding: '28px 24px' }}>

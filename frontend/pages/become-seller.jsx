@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import MarketplaceLayout from '../components/MarketplaceLayout';
+import SEO from '../components/SEO';
 import { useStore } from '../components/StoreProvider';
 import { getApiBase } from '../utils/apiBase';
 
@@ -160,6 +161,11 @@ export default function BecomeSellerPage() {
 
   return (
     <MarketplaceLayout>
+      <SEO
+        title="Become a Seller"
+        description="Sell on OpenBazar across Bangladesh. Apply, get verified, and reach buyers with COD and bKash, Nagad and Rocket payments."
+        canonical="/become-seller"
+      />
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
         <header>
           <h1 className="text-3xl font-black">Seller Verification Center</h1>

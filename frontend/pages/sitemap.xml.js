@@ -1,121 +1,74 @@
+// /sitemap.xml — real dynamic sitemap for OpenBazar.
+//
+// Small catalogue (the normal case): a single <urlset> with static pages,
+// all categories, all approved+active products and all approved seller
+// storefronts, fetched live from the backend API — never hardcoded.
+//
+// Large catalogue: if the total URL count would exceed 50,000, this file
+// becomes a sitemap INDEX pointing at /sitemap-main.xml (static +
+// categories + sellers) and /sitemap-products.xml?page=N chunk files
+// (1,000 products each). Google/Bing read the index the same way.
+
+import {
+  MAX_URLS,
+  PRODUCT_CHUNK,
+  STATIC_PAGES,
+  CATEGORIES,
+  staticUrls,
+  categoryUrls,
+  productUrls,
+  sellerUrls,
+  buildUrlset,
+  buildSitemapIndex,
+  fetchAllProducts,
+  fetchSellers,
+  fetchJson,
+} from '../utils/sitemap';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'https://openbazar.onrender.com/api';
 const FRONTEND_URL = (process.env.NEXT_PUBLIC_FRONTEND_URL || 'https://open-bazar.me').replace(/\/$/, '');
-
-const TODAY = new Date().toISOString().split('T')[0];
-
-const CATEGORIES = [
-  'Electronics',
-  'Fashion',
-  'Beauty',
-  'Home & Living',
-  'Sports',
-  'Toys',
-  'Grocery',
-  'Food',
-];
-
-// Static pages with their expected change frequencies and priorities
-const STATIC_PAGES = [
-  { path: '/',              changefreq: 'daily',   priority: '1.0', lastmod: TODAY },
-  { path: '/category',     changefreq: 'daily',   priority: '0.9', lastmod: TODAY },
-  { path: '/become-seller',changefreq: 'weekly',  priority: '0.7', lastmod: TODAY },
-  { path: '/about',        changefreq: 'monthly', priority: '0.5' },
-  { path: '/contact',      changefreq: 'monthly', priority: '0.5' },
-  { path: '/terms',        changefreq: 'monthly', priority: '0.4' },
-  { path: '/privacy-policy', changefreq: 'monthly', priority: '0.4' },
-];
-
-function urlTag({ loc, lastmod, changefreq, priority }) {
-  return `
-  <url>
-    <loc>${loc}</loc>
-    ${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}
-    <changefreq>${changefreq}</changefreq>
-    <priority>${priority}</priority>
-  </url>`;
-}
-
-function generateSiteMap(products, sellers) {
-  const staticUrls = STATIC_PAGES
-    .map((p) => urlTag({
-      loc: `${FRONTEND_URL}${p.path}`,
-      lastmod: p.lastmod,
-      changefreq: p.changefreq,
-      priority: p.priority,
-    }))
-    .join('');
-
-  const categoryUrls = CATEGORIES.map((cat) => urlTag({
-    loc: `${FRONTEND_URL}/category?category=${encodeURIComponent(cat)}`,
-    lastmod: TODAY,
-    changefreq: 'daily',
-    priority: '0.75',
-  })).join('');
-
-  const productUrls = products
-    .map(({ _id, updatedAt }) => urlTag({
-      loc: `${FRONTEND_URL}/product/${_id}`,
-      lastmod: updatedAt ? new Date(updatedAt).toISOString().split('T')[0] : TODAY,
-      changefreq: 'weekly',
-      priority: '0.85',
-    }))
-    .join('');
-
-  const sellerUrls = sellers
-    .map(({ _id, updatedAt }) => urlTag({
-      loc: `${FRONTEND_URL}/seller/${_id}`,
-      lastmod: updatedAt ? new Date(updatedAt).toISOString().split('T')[0] : TODAY,
-      changefreq: 'weekly',
-      priority: '0.65',
-    }))
-    .join('');
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset
-  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-  xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
-    http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
-${staticUrls}
-${categoryUrls}
-${productUrls}
-${sellerUrls}
-</urlset>`;
-}
 
 function SiteMap() {
   // getServerSideProps handles the response
 }
 
 export async function getServerSideProps({ res }) {
-  const fetchJson = async (url, fallback = []) => {
-    try {
-      const r = await fetch(url);
-      if (!r.ok) return fallback;
-      return await r.json();
-    } catch {
-      return fallback;
-    }
-  };
+  const today = new Date().toISOString().split('T')[0];
 
-  // Fetch products (up to 5000 to ensure full coverage)
-  const [productsData, sellersData] = await Promise.all([
-    fetchJson(`${API_BASE}/products?limit=5000&approved=true`),
-    fetchJson(`${API_BASE}/auth/sellers/public`, []),
+  // Cheap count first: one product + the (small) seller list.
+  const [firstPage, sellers] = await Promise.all([
+    fetchJson(`${API_BASE}/products?page=1&limit=1`, {}),
+    fetchSellers(API_BASE),
   ]);
+  const productTotal = Number(firstPage?.total || 0);
+  const otherCount = STATIC_PAGES.length + CATEGORIES.length + sellers.length;
 
-  const products = Array.isArray(productsData?.products)
-    ? productsData.products
-    : (Array.isArray(productsData) ? productsData : []);
-
-  // sellers endpoint may not exist yet – graceful fallback to []
-  const sellers = Array.isArray(sellersData) ? sellersData : [];
-
-  const sitemap = generateSiteMap(products, sellers);
+  let xml;
+  if (productTotal + otherCount > MAX_URLS) {
+    // Catalogue too big for one file — serve an index instead.
+    const chunks = Math.ceil(productTotal / PRODUCT_CHUNK);
+    const files = ['sitemap-main.xml'];
+    for (let n = 1; n <= chunks; n += 1) files.push(`sitemap-products.xml?page=${n}`);
+    xml = buildSitemapIndex(FRONTEND_URL, files);
+  } else {
+    // productTotal 0 means the API is down (firstPage fell back to {})
+    // or the catalogue is genuinely empty — either way there is nothing
+    // to fetch, and a second fetchAllProducts call would only add
+    // another ~5s timeout wait on a dead API.
+    const { products } = productTotal > 0
+      ? await fetchAllProducts(API_BASE, MAX_URLS - otherCount)
+      : { products: [] };
+    xml = buildUrlset([
+      ...staticUrls(FRONTEND_URL, today),
+      ...categoryUrls(FRONTEND_URL, today),
+      ...productUrls(FRONTEND_URL, products, today),
+      ...sellerUrls(FRONTEND_URL, sellers, today),
+    ]);
+  }
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
-  res.write(sitemap);
+  res.write(xml);
   res.end();
 
   return { props: {} };

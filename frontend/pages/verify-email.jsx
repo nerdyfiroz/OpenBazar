@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import MarketplaceLayout from '../components/MarketplaceLayout';
+import SEO from '../components/SEO';
 import { useStore } from '../components/StoreProvider';
 import { getApiBase } from '../utils/apiBase';
 
@@ -340,6 +341,7 @@ export default function VerifyEmailPage() {
 
   return (
     <MarketplaceLayout>
+      <SEO title="Verify Email" description="Verify your OpenBazar email address to activate your account." canonical="/verify-email" noindex />
       {/* ── Aria live region ── */}
       <span
         role="status"

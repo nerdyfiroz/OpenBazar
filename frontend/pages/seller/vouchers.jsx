@@ -132,7 +132,7 @@ export default function SellerVouchers() {
 
   return (
     <MarketplaceLayout>
-      <SEO title="My Vouchers — Seller — OpenBazar" description="Create seller vouchers for your own products." canonical="/seller/vouchers" noindex />
+      <SEO title="My Vouchers — Seller" description="Create seller vouchers for your own products." canonical="/seller/vouchers" noindex />
       <div style={{ minHeight: '100vh', background: '#FFFBF2', paddingBottom: 60 }}>
         <div style={{ background: 'linear-gradient(135deg, #14532D, #EA580C)', padding: '24px' }}>
           <div style={{ maxWidth: 1000, margin: '0 auto' }}>

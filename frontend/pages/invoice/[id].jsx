@@ -106,7 +106,7 @@ export default function InvoicePage() {
 
   return (
     <div className="min-h-screen bg-slate-100 py-8 px-4 sm:px-6 print:bg-white print:p-0">
-      <SEO title={`Invoice ${invoiceNumber} — OpenBazar`} description="Tax Invoice Receipt" canonical={`/invoice/${id}`} noindex />
+      <SEO title={`Invoice ${invoiceNumber}`} description="Tax Invoice Receipt" canonical={`/invoice/${id}`} noindex />
 
       {/* Floating Action Header (Hidden on Print) */}
       <div className="max-w-3xl mx-auto mb-6 flex items-center justify-between print:hidden">

@@ -59,7 +59,7 @@ export default function FraudCheckToolPage() {
 
   return (
     <MarketplaceLayout>
-      <SEO title="Fraud Check Tool — OpenBazar" description="Look up a buyer phone number before dispatching" canonical="/admin/fraud-check" noindex />
+      <SEO title="Fraud Check Tool" description="Look up a buyer phone number before dispatching" canonical="/admin/fraud-check" noindex />
 
       <main className="mx-auto max-w-3xl px-4 py-8 md:px-6 space-y-6">
         <div>

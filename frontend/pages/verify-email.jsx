@@ -34,7 +34,7 @@ function SpinningBorder() {
         inset: -2,
         borderRadius: 29,
         background:
-          'conic-gradient(from 0deg, transparent 0%, #42c9f3 30%, #8f6cff 55%, transparent 80%)',
+          'conic-gradient(from 0deg, transparent 0%, #16a34a 30%, #ea580c 55%, transparent 80%)',
         animation: 'otp-border-spin 5s linear infinite',
         zIndex: 0,
         pointerEvents: 'none',
@@ -319,7 +319,7 @@ export default function VerifyEmailPage() {
     border: 0,
     borderRadius: 14,
     background: isSuccess
-      ? 'linear-gradient(135deg,#23a779,#1d8f66)'
+      ? 'linear-gradient(135deg,#14532d,#16a34a)'
       : '#edf0f5',
     color: isSuccess ? '#fff' : '#353a42',
     fontSize: 13,
@@ -360,9 +360,9 @@ export default function VerifyEmailPage() {
           justifyContent: 'center',
           padding: '24px 16px',
           background:
-            'radial-gradient(circle at 20% 20%, rgba(110,220,255,0.28) 0%, transparent 32%),' +
-            'radial-gradient(circle at 80% 80%, rgba(160,120,255,0.22) 0%, transparent 32%),' +
-            '#f0f2f7',
+            'radial-gradient(circle at 20% 20%, rgba(22,163,74,0.28) 0%, transparent 32%),' +
+            'radial-gradient(circle at 80% 80%, rgba(234,88,12,0.22) 0%, transparent 32%),' +
+            '#fffbf2',
         }}
       >
         {/* ── Card ── */}

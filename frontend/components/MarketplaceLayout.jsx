@@ -5,6 +5,7 @@ import { useStore } from './StoreProvider';
 import SmartImage from './SmartImage';
 import CartDrawer from './CartDrawer';
 import { getApiBase } from '../utils/apiBase';
+import { getLang, setLang, t } from '../utils/i18n';
 
 const API_BASE = getApiBase();
 
@@ -14,6 +15,15 @@ export default function MarketplaceLayout({ children }) {
   const [search, setSearch] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [lang, setLangState] = useState('en');
+
+  useEffect(() => { setLangState(getLang()); }, []);
+
+  const toggleLang = () => {
+    const next = lang === 'bn' ? 'en' : 'bn';
+    setLang(next);
+    window.location.reload();
+  };
 
   useEffect(() => {
     const timeout = setTimeout(async () => {
@@ -47,20 +57,20 @@ export default function MarketplaceLayout({ children }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
+    <div className="min-h-screen bg-paper pb-16 text-ink md:pb-0">
       {/* ── Header ── */}
-      <header className="sticky top-0 z-50 border-b border-orange-100 bg-white/95 backdrop-blur shadow-sm">
+      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur shadow-sm">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-3 py-3 md:px-6">
           {/* Logo */}
           <Link href="/" className="flex-shrink-0">
-            <div className="relative h-16 w-36 md:h-24 md:w-44 lg:h-28 lg:w-52">
+            <div className="relative h-10 w-28">
               <SmartImage
-                src={`/api/logo?v=${process.env.NEXT_PUBLIC_BUILD_ID || Date.now()}`}
+                src={process.env.NEXT_PUBLIC_BUILD_ID ? `/api/logo?v=${process.env.NEXT_PUBLIC_BUILD_ID}` : '/api/logo'}
                 alt="OpenBazar"
                 fill
                 priority
                 unoptimized
-                sizes="(max-width: 768px) 144px, (max-width: 1024px) 176px, 208px"
+                sizes="112px"
                 className="object-contain"
               />
             </div>
@@ -71,8 +81,8 @@ export default function MarketplaceLayout({ children }) {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products, brands, categories..."
-              className="w-full rounded-full border border-orange-200 px-4 py-2 text-sm outline-none ring-orange-300 transition focus:ring"
+              placeholder={t('search', lang)}
+              className="w-full rounded-full border border-slate-200 px-4 py-2 text-sm outline-none ring-mango-500/30 transition focus:ring"
             />
             {search && (
               <button type="button" onClick={() => { setSearch(''); setSuggestions([]); }}
@@ -83,7 +93,7 @@ export default function MarketplaceLayout({ children }) {
                 {suggestions.map((item) => (
                   <button type="button" key={item._id}
                     onClick={() => { router.push(`/product/${item._id}`); setSuggestions([]); setSearch(''); }}
-                    className="block w-full rounded-lg px-4 py-2.5 text-left text-sm hover:bg-orange-50">
+                    className="block w-full rounded-lg px-4 py-2.5 text-left text-sm hover:bg-mango-50">
                     🔍 {item.name}
                   </button>
                 ))}
@@ -93,34 +103,50 @@ export default function MarketplaceLayout({ children }) {
 
           {/* Desktop nav */}
           <nav className="ml-auto hidden items-center gap-2 text-sm md:flex md:gap-3">
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="rounded-full border border-slate-200 px-3 py-1.5 font-bold text-brand-700 hover:bg-brand-50"
+              title="Switch language / ভাষা বদলান"
+            >
+              {lang === 'bn' ? 'EN' : 'বাং'}
+            </button>
             {!user ? (
-              <Link href="/login" className="rounded-full border border-orange-200 px-3 py-1.5 font-semibold hover:bg-orange-50">Login / Signup</Link>
+              <Link href="/login" className="rounded-full border border-slate-200 px-3 py-1.5 font-semibold hover:bg-mango-50">{t('loginSignup', lang)}</Link>
             ) : (
               <>
                 {user.role === 'user' && (
-                  <Link href="/become-seller" className="rounded-full border border-orange-200 px-3 py-1.5 hover:bg-orange-50">Sell</Link>
+                  <Link href="/become-seller" className="rounded-full border border-slate-200 px-3 py-1.5 hover:bg-mango-50">{t('sell', lang)}</Link>
                 )}
                 <Link href={getDashboardHref()} className="rounded-full border border-slate-200 px-3 py-1.5 hover:bg-slate-100 max-w-[120px] truncate" title={user.name}>{user.name}</Link>
                 <button onClick={() => { logout(); router.push('/'); }}
-                  className="rounded-full bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-700">Logout</button>
+                  className="rounded-full bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-700">{t('logout', lang)}</button>
               </>
             )}
             <button
               type="button"
               onClick={openCartDrawer}
-              className="relative flex items-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:from-orange-600 hover:to-amber-600 transition"
+              className="relative flex items-center gap-1.5 rounded-full bg-mango-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-mango-600"
             >
               <span>🛒</span>
               <span>{cartCount}</span>
             </button>
           </nav>
 
-          {/* Mobile: cart + hamburger */}
+          {/* Mobile: lang toggle + cart + hamburger */}
           <div className="ml-auto flex items-center gap-2 md:hidden">
             <button
               type="button"
+              onClick={toggleLang}
+              className="rounded-full border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-50"
+              title="Switch language / ভাষা বদলান"
+            >
+              {lang === 'bn' ? 'EN' : 'বাং'}
+            </button>
+            <button
+              type="button"
               onClick={openCartDrawer}
-              className="relative flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm"
+              className="relative flex items-center gap-1 rounded-full bg-mango-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm"
             >
               <span>🛒</span>
               <span>{cartCount}</span>
@@ -136,14 +162,14 @@ export default function MarketplaceLayout({ children }) {
         <div className="border-t border-slate-100 px-3 pb-2 pt-1 sm:hidden">
           <form onSubmit={submitSearch} className="relative">
             <input value={search} onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products..."
-              className="w-full rounded-full border border-orange-200 px-4 py-2 text-sm outline-none focus:ring focus:ring-orange-300" />
+              placeholder={t('searchShort', lang)}
+              className="w-full rounded-full border border-slate-200 px-4 py-2 text-sm outline-none ring-mango-500/30 focus:ring" />
             {suggestions.length > 0 && (
               <div className="absolute mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-xl z-50">
                 {suggestions.map((item) => (
                   <button type="button" key={item._id}
                     onClick={() => { router.push(`/product/${item._id}`); setSuggestions([]); setSearch(''); }}
-                    className="block w-full px-4 py-2.5 text-left text-sm hover:bg-orange-50">
+                    className="block w-full px-4 py-2.5 text-left text-sm hover:bg-mango-50">
                     🔍 {item.name}
                   </button>
                 ))}
@@ -156,15 +182,15 @@ export default function MarketplaceLayout({ children }) {
         {mobileMenuOpen && (
           <div className="border-t border-slate-100 bg-white px-4 py-3 md:hidden">
             <div className="flex flex-col gap-2 text-sm">
-              <Link href="/category" className="py-1.5 font-medium hover:text-orange-500">All Products</Link>
-              <Link href="/category?sort=popular" className="py-1.5 font-medium hover:text-orange-500">🔥 Trending Deals</Link>
-              <Link href="/category?sort=discount" className="py-1.5 font-medium hover:text-orange-500">⚡ Flash Sales</Link>
-              <Link href="/track" className="py-1.5 font-medium hover:text-orange-500">📦 Track My Order</Link>
+              <Link href="/category" className="py-1.5 font-medium hover:text-mango-600">{t('allProducts', lang)}</Link>
+              <Link href="/category?sort=popular" className="py-1.5 font-medium hover:text-mango-600">🔥 {t('trending', lang)}</Link>
+              <Link href="/category?sort=discount" className="py-1.5 font-medium hover:text-mango-600">⚡ {t('flashSale', lang)}</Link>
+              <Link href="/track" className="py-1.5 font-medium hover:text-mango-600">📦 {t('trackOrder', lang)}</Link>
               <div className="my-1 border-t border-slate-100" />
               {!user ? (
                 <>
-                  <Link href="/login" className="rounded-lg bg-orange-500 py-2 text-center font-semibold text-white">Login / Register</Link>
-                  <Link href="/become-seller" className="rounded-lg border border-slate-200 py-2 text-center font-semibold">Become a Seller</Link>
+                  <Link href="/login" className="rounded-lg bg-mango-500 py-2 text-center font-semibold text-white">{t('loginRegister', lang)}</Link>
+                  <Link href="/become-seller" className="rounded-lg border border-slate-200 py-2 text-center font-semibold">{t('becomeSeller', lang)}</Link>
                 </>
               ) : (
                 <>
@@ -172,12 +198,12 @@ export default function MarketplaceLayout({ children }) {
                     <span className="font-semibold text-slate-700">{user.name}</span>
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs uppercase text-slate-600">{user.role}</span>
                   </div>
-                  <Link href={getDashboardHref()} className="rounded-lg border border-slate-200 py-2 text-center font-semibold">My Dashboard</Link>
+                  <Link href={getDashboardHref()} className="rounded-lg border border-slate-200 py-2 text-center font-semibold">{t('myDashboard', lang)}</Link>
                   {user.role === 'user' && (
-                    <Link href="/become-seller" className="rounded-lg border border-orange-200 py-2 text-center font-semibold text-orange-600">Apply as Seller</Link>
+                    <Link href="/become-seller" className="rounded-lg border border-slate-200 py-2 text-center font-semibold text-mango-600">{t('becomeSeller', lang)}</Link>
                   )}
                   <button onClick={() => { logout(); router.push('/'); }}
-                    className="rounded-lg bg-slate-900 py-2 font-semibold text-white">Logout</button>
+                    className="rounded-lg bg-slate-900 py-2 font-semibold text-white">{t('logout', lang)}</button>
                 </>
               )}
             </div>
@@ -190,17 +216,17 @@ export default function MarketplaceLayout({ children }) {
       <footer className="mt-16 border-t border-slate-200 bg-white">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 md:grid-cols-4 md:px-6">
           <div>
-            <h3 className="text-lg font-bold text-orange-500">OpenBazar</h3>
-            <p className="mt-2 text-sm text-slate-600">Bangladesh-first marketplace for electronics, fashion, groceries and more.</p>
-            <p className="mt-2 text-sm font-semibold text-orange-600">
+            <h3 className="text-lg font-bold text-brand-700">OpenBazar</h3>
+            <p className="mt-2 text-sm text-slate-600">{t('footerTagline', lang)}</p>
+            <p className="mt-2 text-sm font-semibold text-mango-600">
               <a href="mailto:support@open-bazar.me">support@open-bazar.me</a>
             </p>
             <p className="mt-3 text-xs text-slate-400">📍 Dhaka, Bangladesh</p>
           </div>
-          <FooterColumn title="Company" links={[['About', '/about'], ['Contact', '/contact'], ['Terms', '/terms'], ['Privacy', '/privacy-policy']]} />
-          <FooterColumn title="Customer Care" links={[['My Orders', '/user/orders'], ['Wishlist', '/user/dashboard'], ['Track Order', '/user/orders'], ['Checkout', '/checkout']]} />
+          <FooterColumn title={t('company', lang)} links={[[t('about', lang), '/about'], [t('contactUs', lang), '/contact'], [t('terms', lang), '/terms'], [t('privacy', lang), '/privacy-policy']]} />
+          <FooterColumn title={t('customerCare', lang)} links={[[t('myOrders', lang), '/user/orders'], [t('wishlist', lang), '/user/dashboard'], [t('trackOrder', lang), '/track'], [t('checkout', lang), '/checkout']]} />
           <div>
-            <h4 className="mb-2 font-semibold">Follow Us</h4>
+            <h4 className="mb-2 font-semibold text-brand-700">{t('followUs', lang)}</h4>
             <div className="flex gap-3 text-xl">
               <a href="#" className="hover:opacity-70">📘</a>
               <a href="#" className="hover:opacity-70">📸</a>
@@ -211,6 +237,28 @@ export default function MarketplaceLayout({ children }) {
           </div>
         </div>
       </footer>
+
+      {/* ── Mobile bottom nav ── */}
+      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-slate-200 bg-white md:hidden">
+        <div className="grid grid-cols-4 text-center">
+          <Link href="/" className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-slate-600 hover:text-mango-600">
+            <span className="text-base leading-none">🏠</span>
+            <span>{t('home', lang)}</span>
+          </Link>
+          <Link href="/category" className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-slate-600 hover:text-mango-600">
+            <span className="text-base leading-none">🗂️</span>
+            <span>{t('categories', lang)}</span>
+          </Link>
+          <button type="button" onClick={openCartDrawer} className="relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-slate-600 hover:text-mango-600">
+            <span className="text-base leading-none">🛒</span>
+            <span>{t('cart', lang)}{cartCount > 0 ? ` (${cartCount})` : ''}</span>
+          </button>
+          <Link href={getDashboardHref()} className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-slate-600 hover:text-mango-600">
+            <span className="text-base leading-none">👤</span>
+            <span>{t('account', lang)}</span>
+          </Link>
+        </div>
+      </nav>
       <CartDrawer />
     </div>
   );
@@ -219,10 +267,10 @@ export default function MarketplaceLayout({ children }) {
 function FooterColumn({ title, links }) {
   return (
     <div>
-      <h4 className="mb-2 font-semibold">{title}</h4>
+      <h4 className="mb-2 font-semibold text-brand-700">{title}</h4>
       <ul className="space-y-1 text-sm text-slate-600">
         {links.map(([label, href]) => (
-          <li key={label}><Link href={href} className="hover:text-orange-500">{label}</Link></li>
+          <li key={label}><Link href={href} className="hover:text-mango-600">{label}</Link></li>
         ))}
       </ul>
     </div>

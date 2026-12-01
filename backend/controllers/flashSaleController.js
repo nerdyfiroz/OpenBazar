@@ -11,7 +11,8 @@ exports.applyForFlashSale = async (req, res) => {
       requestedPrice,
       proposedStartAt,
       proposedEndAt,
-      sellerNote
+      sellerNote,
+      perUserLimit
     } = req.body;
 
     // Validate product belongs to this seller and is approved
@@ -59,6 +60,15 @@ exports.applyForFlashSale = async (req, res) => {
       return res.status(400).json({ message: 'You already have a pending or approved application for this product.' });
     }
 
+    // Phase 4 — optional per-user purchase limit for the flash sale
+    // price (null = no limit). Validated here, enforced at order time.
+    const limit = perUserLimit === undefined || perUserLimit === null || perUserLimit === ''
+      ? null
+      : Number(perUserLimit);
+    if (limit !== null && (!Number.isInteger(limit) || limit < 1)) {
+      return res.status(400).json({ message: 'Per-user limit must be a whole number of 1 or more.' });
+    }
+
     const application = await FlashSaleApplication.create({
       seller: req.user._id,
       product: productId,
@@ -66,7 +76,8 @@ exports.applyForFlashSale = async (req, res) => {
       requestedPrice: price,
       proposedStartAt: start,
       proposedEndAt: end,
-      sellerNote: sellerNote || ''
+      sellerNote: sellerNote || '',
+      perUserLimit: limit
     });
 
     const populated = await FlashSaleApplication.findById(application._id)
@@ -161,7 +172,9 @@ exports.adminReviewApplication = async (req, res) => {
         discountPrice: app.requestedPrice,
         salePercent: app.requestedDiscount,
         saleStartAt: app.proposedStartAt,
-        saleEndAt: app.proposedEndAt
+        saleEndAt: app.proposedEndAt,
+        // Phase 4 — per-user purchase limit at the flash sale price.
+        flashSalePerUserLimit: app.perUserLimit ?? null
       });
     }
 

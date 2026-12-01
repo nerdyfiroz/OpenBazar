@@ -63,7 +63,7 @@ export default function PrivacyPolicy() {
           <p className="mt-2 text-slate-600">We may update this Privacy Policy from time to time. We will notify you of any significant changes by posting the new policy on this page.</p>
 
           <h2 className="mt-6 text-lg font-bold">9. Contact Us</h2>
-          <p className="mt-2 text-slate-600">If you have any questions about this Privacy Policy, please contact us at <Link href="mailto:support@openbazar.com.bd" className="text-orange-500 hover:underline">support@openbazar.com.bd</Link>.</p>
+          <p className="mt-2 text-slate-600">If you have any questions about this Privacy Policy, please contact us at <Link href="mailto:support@openbazar.com.bd" className="text-mango-600 hover:underline">support@openbazar.com.bd</Link>.</p>
         </div>
       </main>
     </MarketplaceLayout>

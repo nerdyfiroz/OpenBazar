@@ -15,9 +15,8 @@
  */
 import { getBackendOrigin } from './apiBase';
 
-export const FALLBACK_IMAGE =
-  'https://images.unsplash.com/photo-1553456558-aff63285bdd1?w=800';
-// ↑ generic shopping bag — neutral placeholder
+export const FALLBACK_IMAGE = '/placeholder.svg';
+// ↑ branded "No image available" state — no unrelated stock photo
 
 const BACKEND_ORIGIN = getBackendOrigin();
 

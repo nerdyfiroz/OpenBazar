@@ -2,6 +2,7 @@
 // Upgrade: Add image upload, product reviews, search/filter, etc.
 const Product = require('../models/Product');
 const { processUploads } = require('../middleware/productUpload');
+const { isSaleActive, effectivePrice, saleWindowFilter } = require('../utils/effectivePrice');
 
 const SELLER_ALLOWED_CATEGORIES = ['Electronics', 'Fashion', 'Beauty', 'Home & Living', 'Sports', 'Toys', 'Grocery', 'Food'];
 
@@ -82,6 +83,21 @@ const getUploadedMedia = (req) => {
 };
 
 const PAID_STATUSES = ['paid', 'confirmed', 'processing', 'shipped', 'delivered'];
+
+// Public shape for a review: never expose the reviewer's email or phone.
+// `verified` is the STORED flag on the review — true only when the review
+// was written after addOrUpdateReview confirmed a delivered order for
+// this product (logged-in user, or guest matching BOTH email and phone).
+// It is deliberately NOT inferred from rev.user / rev.orderId: a review
+// with a user or orderId but no delivered-order check must never read as
+// verified (e.g. reviews written before the check was tightened).
+const publicReview = (rev) => ({
+  name: rev.name,
+  rating: rev.rating,
+  comment: rev.comment,
+  createdAt: rev.createdAt,
+  verified: rev.verified === true
+});
 
 exports.createProduct = async (req, res) => {
   try {
@@ -212,6 +228,9 @@ exports.getAllProducts = async (req, res) => {
     const filter = { isApproved: true, isActive: true };
     if (seller) filter.seller = seller; // Public seller profile filter
 
+    // Phase 4 — OpenBazar Choice collection (?choice=true).
+    if (req.query.choice === 'true') filter.isChoice = true;
+
     if (trustedSeller === 'true') {
       const verifiedSellers = await User.find({ isSellerVerifiedBadge: true }).select('_id');
       filter.seller = { $in: verifiedSellers.map(u => u._id) };
@@ -220,14 +239,14 @@ exports.getAllProducts = async (req, res) => {
     if (saleType) {
       const types = String(saleType).split(',').map(s => s.trim());
       const saleTypeConditions = [];
-      
+
       // If 'sale' is requested, also include regular products that have an active discount
       if (types.includes('sale')) {
         saleTypeConditions.push({ saleType: 'sale' });
         saleTypeConditions.push({ salePercent: { $gt: 0 } });
         saleTypeConditions.push({ discountPrice: { $gt: 0 } });
       }
-      
+
       // Remove 'sale' from basic exact matches if we handled it above, but we can just use $or
       const exactTypes = types.filter(t => t !== 'sale');
       if (exactTypes.length > 0) {
@@ -235,8 +254,11 @@ exports.getAllProducts = async (req, res) => {
       }
 
       if (saleTypeConditions.length > 0) {
+        // Phase 4 — a sale listing only shows products whose sale window
+        // is actually open right now. Expired sales revert to base price
+        // and must not appear as deals (see utils/effectivePrice).
         filter.$and = filter.$and || [];
-        filter.$and.push({ $or: saleTypeConditions });
+        filter.$and.push({ $and: [{ $or: saleTypeConditions }, saleWindowFilter(new Date())] });
       }
     }
 
@@ -280,7 +302,14 @@ exports.getAllProducts = async (req, res) => {
     ]);
 
     res.json({
-      products,
+      products: products.map((p) => {
+        const obj = p.toObject();
+        // Phase 4 — computed at read time so an expired sale never
+        // advertises a discount it no longer honours.
+        obj.saleActive = isSaleActive(p);
+        obj.effectivePrice = effectivePrice(p);
+        return { ...obj, reviews: (p.reviews || []).map(publicReview) };
+      }),
       total,
       page: parsedPage,
       totalPages: Math.ceil(total / parsedLimit)
@@ -314,7 +343,12 @@ exports.getProductById = async (req, res) => {
     const product = await Product.findById(req.params.id)
       .populate('seller', 'name isSellerVerifiedBadge sellerApplication.storeName sellerApplication.photoUrl');
     if (!product || !product.isApproved) return res.status(404).json({ message: 'Not found' });
-    res.json(product);
+    res.json({
+      ...product.toObject(),
+      saleActive: isSaleActive(product),
+      effectivePrice: effectivePrice(product),
+      reviews: (product.reviews || []).map(publicReview)
+    });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -382,7 +416,47 @@ exports.updateProduct = async (req, res) => {
       return res.status(400).json({ message: 'Please provide only one video for the product' });
     }
 
-    Object.assign(product, req.body);
+    // Explicit allowlist (mirrors adminUpdateProduct, minus isApproved /
+    // isActive, which a seller must never set). NEVER copy seller, rating,
+    // numReviews, soldCount, reviews, isApproved or isActive from req.body.
+    // photos/images/video are handled separately below via mergedPhotos.
+    const SELLER_UPDATE_FIELDS = [
+      'name',
+      'description',
+      'saleType',
+      'price',
+      'salePercent',
+      'discountPrice',
+      'category',
+      'brand',
+      'specifications',
+      'colors',
+      'sizes',
+      'accessories',
+      'preorderStartAt',
+      'preorderEndAt',
+      'saleStartAt',
+      'saleEndAt',
+      'weightPrices',
+      'stock',
+      'isOutOfStock'
+    ];
+    const updates = {};
+    SELLER_UPDATE_FIELDS.forEach((field) => {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    });
+
+    // Keep stock / isOutOfStock in sync, as adminUpdateProduct does.
+    if (updates.isOutOfStock !== undefined) {
+      updates.isOutOfStock = Boolean(updates.isOutOfStock);
+      if (updates.isOutOfStock) updates.stock = 0;
+      else if (updates.stock === undefined && product.stock === 0) updates.stock = 9999;
+    } else if (updates.stock !== undefined) {
+      updates.stock = Number(updates.stock);
+      updates.isOutOfStock = updates.stock <= 0;
+    }
+
+    Object.assign(product, updates);
     if (mergedPhotos.length) {
       product.photos = mergedPhotos;
       product.images = mergedPhotos;
@@ -400,9 +474,28 @@ exports.updateProduct = async (req, res) => {
 
 exports.adminGetAllProducts = async (req, res) => {
   try {
-    const products = await Product.find()
-      .populate('seller', 'name isSellerVerifiedBadge sellerApplication.storeName sellerApplication.photoUrl');
-    res.json(products);
+    const { page = 1, limit = 20 } = req.query;
+    const parsedPage = Math.max(Number(page) || 1, 1);
+    const parsedLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+
+    const [products, total] = await Promise.all([
+      Product.find()
+        .populate('seller', 'name isSellerVerifiedBadge sellerApplication.storeName sellerApplication.photoUrl')
+        .sort({ createdAt: -1 })
+        .skip((parsedPage - 1) * parsedLimit)
+        .limit(parsedLimit),
+      Product.countDocuments()
+    ]);
+
+    // Shape matches the public product list pattern ({products, total,
+    // page, totalPages}); the admin dashboard's normalizeList already
+    // reads payload['products'], so existing callers keep working.
+    res.json({
+      products,
+      total,
+      page: parsedPage,
+      totalPages: Math.ceil(total / parsedLimit)
+    });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -433,13 +526,25 @@ exports.adminUpdateProduct = async (req, res) => {
       'isApproved',
       'isActive',
       'stock',
-      'isOutOfStock'
+      'isOutOfStock',
+      // Phase 4 — admin-only: OpenBazar Choice + flash-sale per-user limit.
+      // (Deliberately NOT in SELLER_UPDATE_FIELDS: sellers must never
+      // mark their own products as Choice.)
+      'isChoice',
+      'choiceFastDelivery',
+      'flashSalePerUserLimit'
     ];
     const updates = {};
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) updates[field] = req.body[field];
     });
+
+    if (updates.isChoice !== undefined) updates.isChoice = Boolean(updates.isChoice);
+    if (updates.choiceFastDelivery !== undefined) updates.choiceFastDelivery = Boolean(updates.choiceFastDelivery);
+    if (updates.flashSalePerUserLimit !== undefined && updates.flashSalePerUserLimit !== null && updates.flashSalePerUserLimit !== '') {
+      updates.flashSalePerUserLimit = Number(updates.flashSalePerUserLimit);
+    }
 
     const existingProduct = await Product.findById(req.params.id);
     if (!existingProduct) return res.status(404).json({ message: 'Not found' });
@@ -515,7 +620,9 @@ exports.adminBulkUpdateProducts = async (req, res) => {
       const fields = [
         'saleType', 'price', 'salePercent', 'discountPrice',
         'saleStartAt', 'saleEndAt', 'isApproved', 'isActive',
-        'stock', 'isOutOfStock'
+        'stock', 'isOutOfStock',
+        // Phase 4 — admin-only Choice flags (see adminUpdateProduct).
+        'isChoice', 'choiceFastDelivery', 'flashSalePerUserLimit'
       ];
 
       fields.forEach((f) => {
@@ -597,13 +704,14 @@ exports.addOrUpdateReview = async (req, res) => {
       );
       reviewKey = { user: req.user._id };
       reviewerName = req.user.name;
-    } else if (orderId && (email || phone)) {
+    } else if (orderId && email && phone) {
       const Order = require('../models/Order');
       const order = await Order.findById(orderId).select('products status guestCustomer');
       if (order) {
+        // Guest must prove BOTH the email AND the phone on the delivered order.
         const matchesContact =
           String(order.guestCustomer?.email || '').toLowerCase() === String(email || '').toLowerCase()
-          || String(order.guestCustomer?.phone || '').trim() === String(phone || '').trim();
+          && String(order.guestCustomer?.phone || '').trim() === String(phone || '').trim();
         const matchesName = !name || String(order.guestCustomer?.name || '').toLowerCase() === String(name || '').toLowerCase();
         const containsProduct = Array.isArray(order.products) && order.products.some((item) => item.product && item.product.toString() === product._id.toString());
         canReview = matchesContact && matchesName && containsProduct && order.status === 'delivered';
@@ -626,6 +734,9 @@ exports.addOrUpdateReview = async (req, res) => {
     if (existingReview) {
       existingReview.rating = numericRating;
       existingReview.comment = comment || '';
+      // The delivered-order gate above passed again for this edit, so the
+      // review stays verified.
+      existingReview.verified = true;
       existingReview.createdAt = new Date();
     } else {
       product.reviews.push({
@@ -635,7 +746,11 @@ exports.addOrUpdateReview = async (req, res) => {
         email: reviewerEmail,
         phone: reviewerPhone,
         rating: numericRating,
-        comment: comment || ''
+        comment: comment || '',
+        // canReview above is true only with a delivered order for this
+        // product (guest: BOTH email and phone matched), so this review
+        // is verified by construction.
+        verified: true
       });
     }
 
@@ -649,7 +764,7 @@ exports.addOrUpdateReview = async (req, res) => {
       message: existingReview ? 'Review updated' : 'Review added',
       rating: product.rating,
       numReviews: product.numReviews,
-      reviews: product.reviews
+      reviews: product.reviews.map(publicReview)
     });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });

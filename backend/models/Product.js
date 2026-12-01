@@ -10,6 +10,11 @@ const ReviewSchema = new mongoose.Schema({
   phone: { type: String, default: '' },
   rating: { type: Number, required: true, min: 1, max: 5 },
   comment: { type: String, default: '' },
+  // True ONLY when the reviewer had a delivered order for this product.
+  // Set by addOrUpdateReview after the delivered-order check passes;
+  // never set from client input. Reviews written before this field
+  // existed (default false) are NOT shown as verified.
+  verified: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
 }, { _id: true });
 
@@ -54,6 +59,15 @@ const ProductSchema = new mongoose.Schema({
   preorderEndAt: { type: Date, default: null },
   saleStartAt: { type: Date, default: null },
   saleEndAt: { type: Date, default: null },
+  // Phase 4 — flash-sale per-user purchase limit. Set from the approved
+  // FlashSaleApplication (null = no limit). Enforced at order time.
+  flashSalePerUserLimit: { type: Number, default: null, min: 1 },
+  // Phase 4 — OpenBazar Choice (curated collection). Admin-only flag.
+  // Choice products get a badge + homepage section; 3+ Choice items in
+  // one order ship free; choiceFastDelivery promises 1-3 day delivery
+  // ONLY on products where it is true - never for all Choice products.
+  isChoice: { type: Boolean, default: false },
+  choiceFastDelivery: { type: Boolean, default: false },
   photos: [{ type: String }],
   video: {
     url: { type: String, default: null },

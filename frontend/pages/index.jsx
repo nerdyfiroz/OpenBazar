@@ -1,11 +1,14 @@
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import MarketplaceLayout from '../components/MarketplaceLayout';
 import ProductCard from '../components/ProductCard';
 import { resolveImageSrc } from '../utils/resolveImageSrc';
 import SmartImage from '../components/SmartImage';
 import SEO from '../components/SEO';
 import { getApiBase } from '../utils/apiBase';
+import { DELIVERY, DELIVERY_SUMMARY } from '../utils/delivery';
+import { effectivePriceOf } from '../utils/price';
+import { getLang, t } from '../utils/i18n';
 
 const API_BASE = getApiBase();
 
@@ -15,143 +18,40 @@ function getSiteUrl() {
 }
 
 const SHOP_CATEGORIES = [
-  { label: 'Electronics', emoji: '📱', color: 'from-blue-600 to-indigo-600', tag: 'Trending' },
-  { label: 'Fashion', emoji: '👗', color: 'from-pink-500 to-rose-600', tag: 'New' },
-  { label: 'Beauty', emoji: '💄', color: 'from-purple-500 to-fuchsia-600', tag: 'Hot' },
-  { label: 'Home & Living', emoji: '🏠', color: 'from-emerald-500 to-teal-600', tag: 'Sale' },
-  { label: 'Sports', emoji: '⚽', color: 'from-sky-500 to-blue-600', tag: 'Popular' },
-  { label: 'Toys', emoji: '🧸', color: 'from-amber-400 to-orange-500', tag: 'Kids' },
-  { label: 'Grocery', emoji: '🛒', color: 'from-lime-500 to-green-600', tag: 'Daily' },
-  { label: 'Food', emoji: '🍔', color: 'from-rose-500 to-red-600', tag: 'Fresh' },
+  { label: 'Electronics', emoji: '📱' },
+  { label: 'Fashion', emoji: '👗' },
+  { label: 'Beauty', emoji: '💄' },
+  { label: 'Home & Living', emoji: '🏠' },
+  { label: 'Sports', emoji: '⚽' },
+  { label: 'Toys', emoji: '🧸' },
+  { label: 'Grocery', emoji: '🛒' },
+  { label: 'Food', emoji: '🍔' },
 ];
 
-const BANNERS = [
-  {
-    title: "Bangladesh's Premier Online Marketplace",
-    subtitle: 'Discover verified sellers, guaranteed authenticity & express nationwide delivery.',
-    badge: '🎉 MEGA CAMPAIGN',
-    cta: 'Explore Collection',
-    href: '/category',
-    bg: 'from-blue-700 via-indigo-700 to-violet-800',
-    highlight: 'Up to 70% Off',
-  },
-  {
-    title: 'Top Gadgets & Tech Bonanza',
-    subtitle: 'Smartphones, smartwatches & audio gear with same-day Dhaka delivery.',
-    badge: '⚡ FLASH DEALS',
-    cta: 'Shop Electronics',
-    href: '/category?category=Electronics',
-    bg: 'from-slate-900 via-indigo-950 to-blue-900',
-    highlight: 'Official Warranty',
-  },
-  {
-    title: 'Exclusive Fashion & Styles',
-    subtitle: 'Premium collections for Men, Women & Kids at unbeatable direct prices.',
-    badge: '👗 FASHION WEEK',
-    cta: 'Browse Fashion',
-    href: '/category?category=Fashion',
-    bg: 'from-pink-600 via-rose-600 to-purple-800',
-    highlight: 'New Arrivals',
-  },
-  {
-    title: 'Home Essentials & Decor',
-    subtitle: 'Transform your living space with curated kitchenware & premium decor.',
-    badge: '🏠 LIFESTYLE',
-    cta: 'Shop Home',
-    href: '/category?category=Home%20%26%20Living',
-    bg: 'from-emerald-600 via-teal-700 to-cyan-900',
-    highlight: 'Best Sellers',
-  },
-];
-
-function HeroBanner() {
-  const [slide, setSlide] = useState(0);
-  const timerRef = useRef(null);
-
-  const next = () => setSlide((s) => (s + 1) % BANNERS.length);
-  const prev = () => setSlide((s) => (s - 1 + BANNERS.length) % BANNERS.length);
-
-  useEffect(() => {
-    timerRef.current = setInterval(next, 6000);
-    return () => clearInterval(timerRef.current);
-  }, []);
-
-  const banner = BANNERS[slide];
-
+// Single static hero — one offer, one CTA, no rotation.
+function HeroBanner({ lang }) {
   return (
-    <div className={`relative flex min-h-[380px] flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-r ${banner.bg} p-8 md:p-12 text-white shadow-xl transition-all duration-700`}>
-      {/* Background ambient elements */}
+    <div className="relative flex min-h-[380px] flex-col justify-center overflow-hidden rounded-3xl bg-brand-700 p-8 text-white shadow-xl md:p-12">
       <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
-      <div className="absolute -bottom-20 right-20 h-72 w-72 rounded-full bg-purple-500/20 blur-3xl pointer-events-none" />
 
-      {/* Top Badge & Highlight */}
-      <div className="relative z-10 flex flex-wrap items-center gap-2">
+      <div className="relative z-10 max-w-xl">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3.5 py-1 text-xs font-black tracking-wider uppercase backdrop-blur-md border border-white/20">
-          {banner.badge}
+          🛍️ OpenBazar — Bangladesh
         </span>
-        <span className="rounded-full bg-amber-400/90 px-3 py-1 text-xs font-black text-slate-950 shadow-sm">
-          ✨ {banner.highlight}
-        </span>
-      </div>
-
-      {/* Middle Content */}
-      <div className="relative z-10 my-4 max-w-xl">
-        <h1 className="text-3xl font-black tracking-tight md:text-5xl lg:text-5xl leading-tight">
-          {banner.title}
+        <h1 className="mt-4 text-3xl font-black tracking-tight md:text-5xl leading-tight">
+          {t('heroTitle', lang)}
         </h1>
         <p className="mt-3 text-sm md:text-base text-white/90 leading-relaxed font-medium">
-          {banner.subtitle}
+          {t('heroSubtitle', lang)} {DELIVERY_SUMMARY}
         </p>
+        <Link
+          href="/category"
+          className="mt-6 inline-flex items-center gap-2 rounded-full bg-mango-500 px-6 py-3 text-xs md:text-sm font-extrabold text-white shadow-lg hover:bg-mango-600 active:scale-95 transition-all duration-200"
+        >
+          <span>{t('exploreCollection', lang)}</span>
+          <span>→</span>
+        </Link>
       </div>
-
-      {/* Actions & Navigation */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 pt-2">
-        <div className="flex flex-wrap gap-3">
-          <Link
-            href={banner.href}
-            className="flex items-center gap-2 rounded-full bg-white px-6 py-3 text-xs md:text-sm font-extrabold text-slate-900 shadow-lg hover:bg-slate-100 hover:scale-105 active:scale-95 transition-all duration-200"
-          >
-            <span>{banner.cta}</span>
-            <span>→</span>
-          </Link>
-          <Link
-            href="/category?sort=popular"
-            className="rounded-full border border-white/40 bg-white/10 px-5 py-3 text-xs md:text-sm font-bold text-white backdrop-blur-sm hover:bg-white/20 transition duration-200"
-          >
-            🔥 Top Deals
-          </Link>
-        </div>
-
-        {/* Indicators */}
-        <div className="flex items-center gap-2">
-          {BANNERS.map((_, i) => (
-            <button
-              key={i}
-              onClick={() => setSlide(i)}
-              className={`h-2 rounded-full transition-all duration-300 ${
-                i === slide ? 'w-8 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
-              }`}
-              title={`Go to slide ${i + 1}`}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Left/Right Nav Arrows */}
-      <button
-        type="button"
-        onClick={prev}
-        className="absolute left-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm hover:bg-black/50 transition z-20"
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        onClick={next}
-        className="absolute right-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm hover:bg-black/50 transition z-20"
-      >
-        ›
-      </button>
     </div>
   );
 }
@@ -167,8 +67,12 @@ export default function Home({
   const [flashSaleEndsIn, setFlashSaleEndsIn] = useState('00:00:00');
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [salesAndPreorders, setSalesAndPreorders] = useState(initialSalesAndPreorders);
+  // Phase 4 — OpenBazar Choice (curated collection).
+  const [choiceProducts, setChoiceProducts] = useState([]);
   const [featuredPromo, setFeaturedPromo] = useState(initialFeaturedPromo);
   const [copiedCoupon, setCopiedCoupon] = useState(false);
+  const [lang, setLangState] = useState('en');
+  useEffect(() => { setLangState(getLang()); }, []);
 
   useEffect(() => {
     fetch(`${API_BASE}/dashboard/visit`, { method: 'POST' }).catch(() => {});
@@ -193,6 +97,12 @@ export default function Home({
         .then((data) => setSalesAndPreorders(Array.isArray(data.products) ? data.products : []))
         .catch(() => setSalesAndPreorders([]));
     }
+
+    // Phase 4 — Choice collection (only products an admin marked Choice).
+    fetch(`${API_BASE}/products?choice=true&limit=8`)
+      .then((r) => r.json())
+      .then((data) => setChoiceProducts(Array.isArray(data.products) ? data.products : []))
+      .catch(() => setChoiceProducts([]));
 
     fetch(`${API_BASE}/coupons/featured`)
       .then((r) => r.json())
@@ -259,7 +169,7 @@ export default function Home({
     <MarketplaceLayout>
       <SEO
         title="OpenBazar — Online Shopping Marketplace in Bangladesh"
-        description="Shop electronics, fashion, beauty, home & groceries from verified sellers on OpenBazar. Secure payments & fast nationwide delivery across Bangladesh."
+        description="Shop electronics, fashion, beauty, home & groceries from sellers on OpenBazar. Cash on Delivery, bKash, Nagad & Rocket, with delivery across Bangladesh."
         canonical="/"
         jsonLd={homeJsonLd}
       />
@@ -267,23 +177,23 @@ export default function Home({
       {/* ── Top Hero Bento Showcase ── */}
       <section className="mx-auto max-w-7xl px-4 py-6 md:px-6">
         <div className="grid gap-4 lg:grid-cols-[1fr_310px] items-stretch">
-          <HeroBanner />
+          <HeroBanner lang={lang} />
 
           {/* Bento Side Cards */}
           <div className="flex flex-col gap-4">
             {/* Flash Sale Spotlight Card */}
-            <div className="flex-1 flex flex-col justify-between rounded-3xl border border-indigo-100 bg-gradient-to-br from-white via-indigo-50/40 to-blue-50/60 p-6 shadow-sm">
+            <div className="flex-1 flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 rounded-full bg-rose-500/10 px-3 py-1 text-[11px] font-black text-rose-600 uppercase tracking-wider">
-                    <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping" />
-                    ⚡ Flash Drops
+                  <span className="flex items-center gap-1.5 rounded-full bg-mango-50 px-3 py-1 text-[11px] font-black text-mango-600 uppercase tracking-wider">
+                    <span className="h-2 w-2 rounded-full bg-mango-500 animate-ping" />
+                    ⚡ {t('flashDrops', lang)}
                   </span>
-                  <span className="text-xs font-bold text-indigo-600">LIVE</span>
+                  {flashSale.status === 'active' && <span className="text-xs font-bold text-mango-600">LIVE</span>}
                 </div>
 
                 <div className="mt-4">
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Campaign Ends In</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('campaignEndsIn', lang)}</p>
                   <p className="mt-1 text-3xl font-black tracking-widest text-slate-900 font-mono">
                     {flashSaleEndsIn}
                   </p>
@@ -291,59 +201,55 @@ export default function Home({
 
                 <p className="mt-2 text-xs text-slate-600 leading-relaxed">
                   {flashSale.status === 'active'
-                    ? `🔥 Limited stocks with up to 70% direct price drops across ${flashSale.count} items.`
+                    ? `🔥 Limited stocks with direct price drops across ${flashSale.count} items.`
                     : 'Exclusive daily flash drops with limited stock discounts in Bangladesh.'}
                 </p>
               </div>
 
               <Link
                 href="/category?saleType=sale,preorder"
-                className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3 text-xs font-black text-white shadow-md shadow-indigo-500/20 hover:shadow-indigo-500/35 hover:scale-[1.02] active:scale-[0.98] transition duration-200"
+                className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-mango-500 py-3 text-xs font-black text-white shadow-md shadow-mango-500/20 hover:bg-mango-600 hover:scale-[1.02] active:scale-[0.98] transition duration-200"
               >
-                <span>View Flash Deals</span>
+                <span>{t('viewFlashDeals', lang)}</span>
                 <span>→</span>
               </Link>
             </div>
 
             {/* Free Delivery Benefit Card */}
-            <div className="rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-500 to-teal-600 p-5 text-white shadow-sm flex items-center justify-between gap-4">
+            <div className="rounded-3xl bg-brand-700 p-5 text-white shadow-sm flex items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-100">
+                <div className="flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-white/80">
                   <span>🎁</span>
                   <span>Super Saver Offer</span>
                 </div>
-                <h4 className="mt-0.5 text-lg font-black leading-tight">Free Delivery</h4>
-                <p className="text-xs text-emerald-100 mt-0.5">Order 4+ items to get 100% free delivery nationwide.</p>
+                <h4 className="mt-0.5 text-lg font-black leading-tight">{t('freeDeliveryTitle', lang)}</h4>
+                <p className="text-xs text-white/80 mt-0.5">{t('freeDeliveryDesc', lang)}</p>
               </div>
               <Link
                 href="/category"
-                className="flex-shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-emerald-800 shadow hover:bg-emerald-50 transition"
+                className="flex-shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-brand-700 shadow hover:bg-brand-50 transition"
               >
-                Shop Now
+                {t('shopNow', lang)}
               </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ── Social Proof & Trust Strip ── */}
+      {/* ── Trust Strip — honest claims only ── */}
       <div className="border-y border-slate-200/80 bg-white/80 backdrop-blur-sm py-3 text-xs font-bold text-slate-700">
         <div className="mx-auto max-w-7xl px-4 flex flex-wrap items-center justify-around gap-4 md:px-6">
           <div className="flex items-center gap-2">
             <span className="text-base">🚚</span>
-            <span>Fast Nationwide Delivery (Dhaka 24h)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-base">🛡️</span>
-            <span>100% Buyer Protection Guarantee</span>
+            <span>{DELIVERY_SUMMARY}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-base">💳</span>
-            <span>Cash on Delivery & Mobile Banking</span>
+            <span>Cash on Delivery, bKash, Nagad &amp; Rocket</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-base">⭐</span>
-            <span>4.9/5 Rating from 50,000+ Customers</span>
+            <span className="text-base">↩️</span>
+            <span>{t('returnsDesc', lang)}</span>
           </div>
         </div>
       </div>
@@ -352,11 +258,11 @@ export default function Home({
       <section className="mx-auto max-w-7xl px-4 py-8 md:px-6">
         <div className="mb-5 flex items-end justify-between">
           <div>
-            <span className="text-xs font-black uppercase tracking-wider text-indigo-600">Curated Collections</span>
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight">Explore Categories</h2>
+            <span className="text-xs font-black uppercase tracking-wider text-brand-700">Curated Collections</span>
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight">{t('exploreCategories', lang)}</h2>
           </div>
-          <Link href="/category" className="text-xs font-extrabold text-indigo-600 hover:text-indigo-800 transition flex items-center gap-1">
-            <span>View All</span>
+          <Link href="/category" className="text-xs font-extrabold text-mango-600 hover:text-mango-700 transition flex items-center gap-1">
+            <span>{t('viewAll', lang)}</span>
             <span>→</span>
           </Link>
         </div>
@@ -366,15 +272,12 @@ export default function Home({
             <Link
               key={cat.label}
               href={`/category?category=${encodeURIComponent(cat.label)}`}
-              className="group relative flex flex-col items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 hover:border-indigo-300 hover:shadow-[0_12px_24px_rgba(99,102,241,0.12)]"
+              className="group relative flex flex-col items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 hover:border-brand-700/40 hover:shadow-[0_12px_24px_rgba(20,83,45,0.12)]"
             >
-              <span className="absolute top-2 right-2 rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition">
-                {cat.tag}
-              </span>
-              <div className={`mt-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${cat.color} text-2xl text-white shadow-md shadow-indigo-500/10 transition-transform duration-300 group-hover:scale-110`}>
+              <div className="mt-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-700 text-2xl text-white shadow-md transition-transform duration-300 group-hover:scale-110">
                 {cat.emoji}
               </div>
-              <p className="mt-2.5 text-xs font-black text-slate-800 group-hover:text-indigo-600 transition-colors">
+              <p className="mt-2.5 text-xs font-black text-slate-800 group-hover:text-brand-700 transition-colors">
                 {cat.label}
               </p>
             </Link>
@@ -385,22 +288,30 @@ export default function Home({
       {/* ── Flash Sales & Pre-orders ── */}
       {salesAndPreorders.length > 0 && (
         <section className="mx-auto max-w-7xl px-4 py-4 md:px-6">
-          <div className="mb-5 flex items-center justify-between rounded-2xl bg-gradient-to-r from-rose-500/10 via-orange-500/5 to-transparent p-4 border border-rose-100">
+          <div className="mb-5 flex items-center justify-between rounded-2xl bg-mango-50 p-4 border border-mango-100">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-orange-500 text-lg text-white shadow-md shadow-rose-500/20">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-mango-500 text-lg text-white shadow-md shadow-mango-500/20">
                 ⚡
               </span>
               <div>
-                <h2 className="text-lg md:text-xl font-black text-slate-900">Flash Deals & Pre-Orders</h2>
-                <p className="text-xs text-slate-500">Limited quantities with maximum markdown savings</p>
+                <h2 className="text-lg md:text-xl font-black text-slate-900">{t('flashDealsTitle', lang)}</h2>
+                <p className="text-xs text-slate-500">{t('flashDealsDesc', lang)}</p>
               </div>
             </div>
-            <Link
-              href="/category?saleType=sale,preorder"
-              className="rounded-full bg-white px-4 py-2 text-xs font-black text-rose-600 shadow-sm border border-rose-200 hover:bg-rose-50 transition"
-            >
-              See All Drops →
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/vouchers"
+                className="rounded-full bg-brand-700 px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-brand-800 transition"
+              >
+                🎟️ Voucher Centre
+              </Link>
+              <Link
+                href="/category?saleType=sale,preorder"
+                className="rounded-full bg-white px-4 py-2 text-xs font-black text-mango-600 shadow-sm border border-mango-100 hover:bg-mango-50 transition"
+              >
+                {t('seeAllDrops', lang)} →
+              </Link>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -413,11 +324,11 @@ export default function Home({
       <section className="mx-auto max-w-7xl px-4 py-6 md:px-6">
         <div className="mb-5 flex items-end justify-between">
           <div>
-            <span className="text-xs font-black uppercase tracking-wider text-indigo-600">Hand-Picked Picks</span>
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight">Featured Products</h2>
+            <span className="text-xs font-black uppercase tracking-wider text-brand-700">Hand-Picked Picks</span>
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight">{t('featuredProducts', lang)}</h2>
           </div>
-          <Link href="/category" className="text-xs font-extrabold text-indigo-600 hover:text-indigo-800 transition flex items-center gap-1">
-            <span>Browse All</span>
+          <Link href="/category" className="text-xs font-extrabold text-mango-600 hover:text-mango-700 transition flex items-center gap-1">
+            <span>{t('browseAll', lang)}</span>
             <span>→</span>
           </Link>
         </div>
@@ -430,27 +341,27 @@ export default function Home({
       {/* ── Promo Tri-Banner ── */}
       <section className="mx-auto max-w-7xl px-4 py-4 md:px-6">
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-900 via-indigo-800 to-blue-900 p-6 text-white shadow-md">
+          <div className="group relative overflow-hidden rounded-3xl bg-brand-700 p-6 text-white shadow-md">
             <span className="text-3xl">🚚</span>
-            <h3 className="mt-3 text-xl font-black">Express Delivery</h3>
-            <p className="mt-1 text-xs text-indigo-200 leading-relaxed">Same-day in Dhaka and 48-72h across all 64 districts of Bangladesh.</p>
-            <Link href="/category" className="mt-4 inline-flex items-center gap-1 text-xs font-black text-amber-300 hover:text-amber-200 transition">
-              <span>Order Now</span>
+            <h3 className="mt-3 text-xl font-black">{t('deliveryTitle', lang)}</h3>
+            <p className="mt-1 text-xs text-white/80 leading-relaxed">{DELIVERY_SUMMARY}</p>
+            <Link href="/category" className="mt-4 inline-flex items-center gap-1 text-xs font-black text-white underline hover:text-white/80 transition">
+              <span>{t('orderNow', lang)}</span>
               <span>→</span>
             </Link>
           </div>
 
-          <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-purple-900 via-fuchsia-900 to-pink-900 p-6 text-white shadow-md">
+          <div className="group relative overflow-hidden rounded-3xl bg-mango-500 p-6 text-white shadow-md">
             <div className="flex items-center justify-between">
               <span className="text-3xl">✨</span>
               {featuredPromo?.value && (
-                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-black text-amber-300 backdrop-blur-xs">
+                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-black text-white backdrop-blur-xs">
                   {featuredPromo.type === 'percentage' ? `${featuredPromo.value}% OFF` : `৳${featuredPromo.value} OFF`}
                 </span>
               )}
             </div>
             <h3 className="mt-3 text-xl font-black">{featuredPromo?.title || 'VIP Promo Code'}</h3>
-            <p className="mt-1 text-xs text-pink-200 leading-relaxed">
+            <p className="mt-1 text-xs text-white/80 leading-relaxed">
               {featuredPromo?.subtitle || 'Use promo code below at checkout to unlock instant discounts.'}
             </p>
             <div className="mt-4 flex items-center gap-2">
@@ -460,19 +371,19 @@ export default function Home({
               <button
                 type="button"
                 onClick={() => copyCoupon(featuredPromo?.code || 'OPEN100')}
-                className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-900 shadow hover:bg-slate-100 hover:scale-105 active:scale-95 transition duration-150"
+                className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-extrabold text-brand-700 shadow hover:bg-slate-100 hover:scale-105 active:scale-95 transition duration-150"
               >
                 {copiedCoupon ? 'Copied! ✓' : 'Copy'}
               </button>
             </div>
           </div>
 
-          <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-zinc-900 p-6 text-white shadow-md">
+          <div className="group relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-md">
             <span className="text-3xl">🏪</span>
-            <h3 className="mt-3 text-xl font-black">Become a Seller</h3>
-            <p className="mt-1 text-xs text-slate-300 leading-relaxed">Sell your products to thousands of active buyers with 0% setup fee.</p>
-            <Link href="/become-seller" className="mt-4 inline-flex items-center gap-1 rounded-xl bg-orange-500 px-4 py-1.5 text-xs font-black text-white hover:bg-orange-600 transition shadow">
-              <span>Start Selling</span>
+            <h3 className="mt-3 text-xl font-black">{t('becomeSellerTitle', lang)}</h3>
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">{t('becomeSellerDesc', lang)}</p>
+            <Link href="/become-seller" className="mt-4 inline-flex items-center gap-1 rounded-xl bg-mango-500 px-4 py-1.5 text-xs font-black text-white hover:bg-mango-600 transition shadow">
+              <span>{t('startSelling', lang)}</span>
               <span>→</span>
             </Link>
           </div>
@@ -484,11 +395,11 @@ export default function Home({
         <section className="mx-auto max-w-7xl px-4 py-6 md:px-6">
           <div className="mb-5 flex items-end justify-between">
             <div>
-              <span className="text-xs font-black uppercase tracking-wider text-rose-500">Popular Demands</span>
-              <h2 className="text-2xl font-black text-slate-900 tracking-tight">🔥 Trending Right Now</h2>
+              <span className="text-xs font-black uppercase tracking-wider text-mango-600">Popular Demands</span>
+              <h2 className="text-2xl font-black text-slate-900 tracking-tight">🔥 {t('trendingNow', lang)}</h2>
             </div>
-            <Link href="/category?sort=popular" className="text-xs font-extrabold text-indigo-600 hover:text-indigo-800 transition flex items-center gap-1">
-              <span>See All</span>
+            <Link href="/category?sort=popular" className="text-xs font-extrabold text-mango-600 hover:text-mango-700 transition flex items-center gap-1">
+              <span>{t('viewAll', lang)}</span>
               <span>→</span>
             </Link>
           </div>
@@ -499,19 +410,43 @@ export default function Home({
         </section>
       )}
 
+      {/* ── OpenBazar Choice (Phase 4) ── */}
+      {choiceProducts.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 py-6 md:px-6">
+          <div className="mb-5 flex items-end justify-between flex-wrap gap-3">
+            <div>
+              <span className="text-xs font-black uppercase tracking-wider text-brand-700">Curated by OpenBazar</span>
+              <h2 className="text-2xl font-black text-slate-900 tracking-tight">✓ OpenBazar Choice</h2>
+              <p className="mt-1 max-w-2xl text-xs text-slate-500 leading-relaxed">
+                Hand-picked products from verified sellers. Free delivery on 3+ Choice items in one order.
+                1–3 day delivery applies only to Choice items marked “1–3 day delivery” — not to every Choice product.
+              </p>
+            </div>
+            <Link href="/category?choice=true" className="text-xs font-extrabold text-mango-600 hover:text-mango-700 transition flex items-center gap-1">
+              <span>{t('viewAll', lang)}</span>
+              <span>→</span>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {choiceProducts.map((p) => <ProductCard key={p._id} product={p} />)}
+          </div>
+        </section>
+      )}
+
       {/* ── Recently Viewed ── */}
       {recentlyViewed.length > 0 && (
         <section className="mx-auto max-w-7xl px-4 py-6 md:px-6">
           <h2 className="mb-4 text-lg font-extrabold text-slate-800 flex items-center gap-2">
             <span>👁️</span>
-            <span>Recently Viewed</span>
+            <span>{t('recentlyViewed', lang)}</span>
           </h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {recentlyViewed.map((p) => (
               <Link
                 key={p._id}
                 href={`/product/${p._id}`}
-                className="group rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:border-indigo-200"
+                className="group rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:border-brand-700/40"
               >
                 <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-slate-50">
                   <SmartImage
@@ -522,11 +457,11 @@ export default function Home({
                     className="object-cover group-hover:scale-105 transition duration-300"
                   />
                 </div>
-                <p className="mt-2 line-clamp-1 text-xs font-bold text-slate-700 group-hover:text-indigo-600 transition">
+                <p className="mt-2 line-clamp-1 text-xs font-bold text-slate-700 group-hover:text-brand-700 transition">
                   {p.name}
                 </p>
                 <p className="mt-0.5 text-xs font-black text-slate-900">
-                  ৳{Number(p.discountPrice ?? p.price ?? 0).toFixed(0)}
+                  ৳{Number(effectivePriceOf(p)).toFixed(0)}
                 </p>
               </Link>
             ))}
@@ -534,25 +469,25 @@ export default function Home({
         </section>
       )}
 
-      {/* ── Why OpenBazar Luxury Badges ── */}
+      {/* ── Why OpenBazar ── */}
       <section className="mx-auto max-w-7xl px-4 py-12 md:px-6">
         <div className="text-center mb-8">
-          <span className="text-xs font-black uppercase tracking-wider text-indigo-600">The OpenBazar Difference</span>
-          <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight mt-1">Why Shop with Us?</h2>
+          <span className="text-xs font-black uppercase tracking-wider text-brand-700">The OpenBazar Difference</span>
+          <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight mt-1">{t('whyShop', lang)}</h2>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { icon: '🚀', title: 'Express Delivery', desc: 'Same-day in Dhaka and fast 48h courier across all 64 districts.' },
-            { icon: '🔒', title: '100% Safe Payments', desc: 'Cash on Delivery, bKash, Nagad, and Rocket with buyer protection.' },
-            { icon: '↩️', title: 'Easy Returns Policy', desc: 'Hassle-free 3-day return policy for verified non-perishable goods.' },
-            { icon: '🎖️', title: 'Vetted Verified Sellers', desc: 'Every seller is verified with identity checks and store audits.' },
+            { icon: '🚚', title: t('deliveryTitle', lang), desc: DELIVERY_SUMMARY },
+            { icon: '💳', title: t('codTitle', lang), desc: t('codDesc', lang) },
+            { icon: '↩️', title: t('returnsTitle', lang), desc: t('returnsDesc', lang) },
+            { icon: '🎖️', title: t('verifiedSellersTitle', lang), desc: t('verifiedSellersDesc', lang) },
           ].map((f) => (
             <div
               key={f.title}
-              className="rounded-3xl border border-slate-200/80 bg-white p-6 text-center shadow-sm transition hover:shadow-md hover:border-indigo-200"
+              className="rounded-3xl border border-slate-200/80 bg-white p-6 text-center shadow-sm transition hover:shadow-md hover:border-brand-700/40"
             >
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-2xl">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-2xl">
                 {f.icon}
               </div>
               <h3 className="font-extrabold text-sm text-slate-900">{f.title}</h3>

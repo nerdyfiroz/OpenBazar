@@ -4,6 +4,18 @@ const CouponSchema = new mongoose.Schema({
   code: { type: String, required: true, unique: true, uppercase: true, trim: true },
   type: { type: String, enum: ['percentage', 'fixed'], required: true },
   value: { type: Number, required: true, min: 0 },
+  // Phase 4 — voucher kind. 'platform' vouchers are created by admin and
+  // apply to the whole order; 'seller' vouchers are created by a seller
+  // and apply ONLY to that seller's items in the order. At most one of
+  // each kind can be applied per order (see couponController).
+  kind: { type: String, enum: ['platform', 'seller'], default: 'platform' },
+  // Seller who owns this voucher. Null for platform vouchers. A seller
+  // voucher's seller must match the seller of the items it discounts.
+  seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  // Collectible vouchers appear in the Voucher Centre and can be saved
+  // to a buyer's My Vouchers. Non-collectible vouchers still work when
+  // the buyer types the code at checkout.
+  collectible: { type: Boolean, default: false },
   minOrderAmount: { type: Number, default: 0, min: 0 },
   maxDiscount: { type: Number, default: null, min: 0 },
   // Optional: if not provided, defaults to immediately active / no expiry

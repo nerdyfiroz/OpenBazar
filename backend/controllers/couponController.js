@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const Coupon = require('../models/Coupon');
 const Order = require('../models/Order');
+const VoucherCollection = require('../models/VoucherCollection');
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -23,6 +24,12 @@ function normalizeCouponPayload(body = {}) {
     // Per-user and max-users limits
     perUserLimit: nullableInt(body.perUserLimit, null),
     maxUsers: nullableInt(body.maxUsers, null),
+    // Phase 4 — voucher kind / scope. Admin creates platform vouchers
+    // (seller forced to null); sellers create seller vouchers for their
+    // own products only (see createSellerCoupon).
+    kind: body.kind === 'seller' ? 'seller' : 'platform',
+    seller: body.seller || null,
+    collectible: Boolean(body.collectible),
     // Dates are optional — model defaults apply if omitted
     startsAt: body.startsAt || undefined,
     expiresAt: body.expiresAt || undefined,
@@ -46,11 +53,30 @@ function calculateDiscount(coupon, subtotal) {
   return Math.max(0, Math.min(discount, subtotal));
 }
 
+// How many non-cancelled orders this user already used this code on.
+// Checks BOTH the legacy appliedCoupon field and the Phase 4
+// appliedCoupons array, so a voucher is never double-counted or missed.
+async function countUserCouponUses(userId, code) {
+  if (!userId) return 0;
+  return Order.countDocuments({
+    user: userId,
+    status: { $nin: ['cancelled'] },
+    $or: [{ 'appliedCoupon.code': code }, { 'appliedCoupons.code': code }]
+  });
+}
+
 /**
  * Synchronous basic validation (no DB queries).
  * User-specific checks are done separately in validateCoupon endpoint.
+ *
+ * opts (Phase 4, seller vouchers):
+ *   eligibleSubtotal — the part of the order total the voucher may
+ *     discount (seller vouchers: only that seller's items). Defaults to
+ *     the full subtotal (platform vouchers).
+ *   itemSellerIds — seller ids present in the order; a seller voucher
+ *     is invalid when its seller has no items in the order.
  */
-function validateCouponDoc(coupon, subtotal, totalItems = 0) {
+function validateCouponDoc(coupon, subtotal, totalItems = 0, opts = {}) {
   const now = new Date();
 
   if (!coupon || !coupon.isActive) return { ok: false, message: 'Coupon is not active' };
@@ -72,7 +98,22 @@ function validateCouponDoc(coupon, subtotal, totalItems = 0) {
     };
   }
 
-  const discount = calculateDiscount(coupon, subtotal);
+  // Phase 4 — seller voucher scope: it only discounts its own seller's
+  // items, and it is invalid when the order has none of them.
+  const kind = coupon.kind || 'platform';
+  let eligibleSubtotal = Number(opts.eligibleSubtotal ?? subtotal);
+  if (kind === 'seller') {
+    const sellerId = String(coupon.seller || '');
+    const itemSellerIds = (opts.itemSellerIds || []).map(String);
+    if (!sellerId || !itemSellerIds.includes(sellerId)) {
+      return { ok: false, message: 'This seller voucher does not apply to any item in your order' };
+    }
+    if (eligibleSubtotal <= 0) {
+      return { ok: false, message: 'This seller voucher does not apply to any item in your order' };
+    }
+  }
+
+  const discount = calculateDiscount(coupon, eligibleSubtotal);
   return {
     ok: true,
     discount,
@@ -85,9 +126,67 @@ function validateCouponDoc(coupon, subtotal, totalItems = 0) {
       minOrderAmount: coupon.minOrderAmount,
       minItemCount: coupon.minItemCount || 0,
       perUserLimit: coupon.perUserLimit || null,
-      maxUsers: coupon.maxUsers || null
+      maxUsers: coupon.maxUsers || null,
+      kind,
+      seller: coupon.seller ? String(coupon.seller) : null,
+      collectible: Boolean(coupon.collectible),
+      eligibleSubtotal
     }
   };
+}
+
+// ─── Multi-voucher order-time validation (Phase 4) ──────────────────────────
+// Validates 1 platform + at most 1 seller voucher against the real order
+// lines (server-side, never trusting a client-side discount). `items` are
+// order line shapes { product, seller, price, quantity } already priced
+// with the effective (sale-window-checked) price. Returns
+// { ok, discounts: [{ coupon, discount }], totalDiscount, message }.
+async function validateCouponsForOrder({ codes = [], items = [], subtotal = 0, totalItems = 0, buyerId = null }) {
+  const normalized = [...new Set((codes || []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))];
+  if (!normalized.length) return { ok: true, discounts: [], totalDiscount: 0 };
+  if (normalized.length > 2) {
+    return { ok: false, message: 'At most 2 vouchers per order: 1 platform + 1 seller voucher' };
+  }
+
+  const itemSellerIds = (items || []).map((i) => String(i.seller || ''));
+  const discounts = [];
+
+  for (const code of normalized) {
+    const couponDoc = await Coupon.findOne({ code });
+    const sellerSubtotal = (items || [])
+      .filter((i) => String(i.seller || '') === String(couponDoc?.seller || ''))
+      .reduce((sum, i) => sum + Number(i.price || 0) * Number(i.quantity || 1), 0);
+    const result = validateCouponDoc(couponDoc, subtotal, totalItems, {
+      eligibleSubtotal: (couponDoc?.kind || 'platform') === 'seller' ? sellerSubtotal : subtotal,
+      itemSellerIds
+    });
+    if (!result.ok) return { ok: false, message: result.message || 'Invalid coupon' };
+
+    if (buyerId && couponDoc.perUserLimit) {
+      const userUsed = await countUserCouponUses(buyerId, code);
+      if (userUsed >= couponDoc.perUserLimit) {
+        return {
+          ok: false,
+          message: `You can only use this coupon ${couponDoc.perUserLimit} time${couponDoc.perUserLimit === 1 ? '' : 's'}`
+        };
+      }
+    }
+    discounts.push({ coupon: couponDoc, discount: result.discount });
+  }
+
+  const kinds = discounts.map((d) => d.coupon.kind || 'platform');
+  if (kinds.filter((k) => k === 'platform').length > 1) {
+    return { ok: false, message: 'Only 1 platform voucher can be used per order' };
+  }
+  if (kinds.filter((k) => k === 'seller').length > 1) {
+    return { ok: false, message: 'Only 1 seller voucher can be used per order' };
+  }
+
+  const totalDiscount = Math.min(
+    discounts.reduce((sum, d) => sum + Number(d.discount || 0), 0),
+    subtotal
+  );
+  return { ok: true, discounts, totalDiscount };
 }
 
 // ─── Extract optional userId from Authorization header ───────────────────────
@@ -107,33 +206,78 @@ function extractUserId(req) {
 
 exports.validateCoupon = async (req, res) => {
   try {
-    const code = String(req.body.code || '').trim().toUpperCase();
+    // Single code (legacy) or codes[] (Phase 4: 1 platform + 1 seller).
+    // Optional items: [{ product, quantity }] — the server loads the
+    // products itself so a seller voucher's eligible subtotal is computed
+    // from the DB, never from client-supplied prices. This is a preview
+    // only; placeOrder re-validates everything at order time.
+    const codes = Array.isArray(req.body.codes)
+      ? req.body.codes
+      : [req.body.code];
+    const codeList = [...new Set(codes.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))];
+    if (!codeList.length) return res.status(400).json({ ok: false, message: 'Coupon code is required' });
+
     const subtotal = Number(req.body.subtotal || 0);
     const totalItems = Number(req.body.totalItems || 0);
-
-    if (!code) return res.status(400).json({ ok: false, message: 'Coupon code is required' });
-
-    const coupon = await Coupon.findOne({ code });
-    const result = validateCouponDoc(coupon, subtotal, totalItems);
-    if (!result.ok) return res.status(400).json(result);
-
-    // Per-user limit check (only for authenticated users)
     const userId = req.user?._id || extractUserId(req);
-    if (userId && coupon.perUserLimit) {
-      const userUsed = await Order.countDocuments({
-        user: userId,
-        'appliedCoupon.code': code,
-        status: { $nin: ['cancelled'] }
-      });
-      if (userUsed >= coupon.perUserLimit) {
-        return res.status(400).json({
-          ok: false,
-          message: `You can only use this coupon ${coupon.perUserLimit} time${coupon.perUserLimit === 1 ? '' : 's'}`
-        });
-      }
+
+    let items = [];
+    let serverSubtotal = subtotal;
+    let serverTotalItems = totalItems;
+    if (Array.isArray(req.body.items) && req.body.items.length) {
+      const Product = require('../models/Product');
+      const { effectivePrice } = require('../utils/effectivePrice');
+      const priced = await Promise.all(req.body.items.map(async (item) => {
+        const product = await Product.findById(item.product).lean();
+        if (!product) return null;
+        const qty = Math.max(1, Number(item.quantity || 1));
+        return { product: product._id, seller: product.seller, price: effectivePrice(product), quantity: qty };
+      }));
+      items = priced.filter(Boolean);
+      serverSubtotal = items.reduce((sum, i) => sum + Number(i.price) * Number(i.quantity), 0);
+      serverTotalItems = items.reduce((sum, i) => sum + Number(i.quantity), 0);
     }
 
-    return res.json(result);
+    const result = await validateCouponsForOrder({
+      codes: codeList, items, subtotal: serverSubtotal, totalItems: serverTotalItems, buyerId: userId
+    });
+    if (!result.ok) return res.status(400).json({ ok: false, message: result.message });
+
+    // Legacy single-code shape: keep the old response fields so existing
+    // clients keep working; add `coupons` + `totalDiscount` for the new
+    // multi-voucher flow.
+    const first = result.discounts[0];
+    const firstDoc = first?.coupon;
+    const firstCheck = firstDoc
+      ? validateCouponDoc(firstDoc, serverSubtotal, serverTotalItems, {
+          eligibleSubtotal: (firstDoc.kind || 'platform') === 'seller'
+            ? items.filter((i) => String(i.seller || '') === String(firstDoc.seller || '')).reduce((s, i) => s + Number(i.price) * Number(i.quantity), 0)
+            : serverSubtotal,
+          itemSellerIds: items.map((i) => String(i.seller || ''))
+        })
+      : null;
+
+    return res.json({
+      ok: true,
+      discount: firstCheck?.discount ?? 0,
+      totalDiscount: result.totalDiscount,
+      finalTotal: Math.max(0, serverSubtotal - result.totalDiscount),
+      coupon: firstCheck?.coupon || null,
+      coupons: result.discounts.map((d) => ({
+        code: d.coupon.code,
+        type: d.coupon.type,
+        value: d.coupon.value,
+        maxDiscount: d.coupon.maxDiscount,
+        minOrderAmount: d.coupon.minOrderAmount,
+        minItemCount: d.coupon.minItemCount || 0,
+        perUserLimit: d.coupon.perUserLimit || null,
+        maxUsers: d.coupon.maxUsers || null,
+        kind: d.coupon.kind || 'platform',
+        seller: d.coupon.seller ? String(d.coupon.seller) : null,
+        collectible: Boolean(d.coupon.collectible),
+        discount: d.discount
+      }))
+    });
   } catch (err) {
     return res.status(500).json({ ok: false, message: 'Server error' });
   }
@@ -142,6 +286,10 @@ exports.validateCoupon = async (req, res) => {
 exports.createCoupon = async (req, res) => {
   try {
     const payload = normalizeCouponPayload(req.body);
+    // Admin creates PLATFORM vouchers only — a platform voucher must
+    // never carry a seller scope.
+    payload.kind = 'platform';
+    payload.seller = null;
 
     if (!payload.code) return res.status(400).json({ message: 'Coupon code is required' });
     if (!['percentage', 'fixed'].includes(payload.type)) {
@@ -158,6 +306,86 @@ exports.createCoupon = async (req, res) => {
     res.status(201).json({ message: 'Coupon created', coupon });
   } catch (err) {
     res.status(400).json({ message: err.message || 'Invalid coupon data' });
+  }
+};
+
+// ── Seller: create a voucher for their OWN products only (Phase 4) ──────────
+// kind is forced to 'seller' and seller to the logged-in seller; the code
+// must be unique across all vouchers. Sellers cannot create platform
+// vouchers and cannot scope a voucher to another seller.
+exports.createSellerCoupon = async (req, res) => {
+  try {
+    const payload = normalizeCouponPayload(req.body);
+    payload.kind = 'seller';
+    payload.seller = req.user._id;
+
+    if (!payload.code) return res.status(400).json({ message: 'Coupon code is required' });
+    if (!['percentage', 'fixed'].includes(payload.type)) {
+      return res.status(400).json({ message: 'Coupon type must be percentage or fixed' });
+    }
+    if (payload.expiresAt && payload.startsAt && new Date(payload.expiresAt) <= new Date(payload.startsAt)) {
+      return res.status(400).json({ message: 'Expiry date must be after start date' });
+    }
+
+    const exists = await Coupon.findOne({ code: payload.code });
+    if (exists) return res.status(400).json({ message: 'Coupon code already exists' });
+
+    const coupon = await Coupon.create(payload);
+    res.status(201).json({ message: 'Seller voucher created', coupon });
+  } catch (err) {
+    res.status(400).json({ message: err.message || 'Invalid coupon data' });
+  }
+};
+
+// Seller: list only their own vouchers.
+exports.listSellerCoupons = async (req, res) => {
+  try {
+    const coupons = await Coupon.find({ kind: 'seller', seller: req.user._id }).sort({ createdAt: -1 });
+    res.json(coupons);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Seller: update/delete only their own vouchers (reuse of the admin
+// update/delete logic is deliberately NOT shared: the seller filter is
+// part of the query so another seller's voucher can never be touched).
+exports.updateSellerCoupon = async (req, res) => {
+  try {
+    const coupon = await Coupon.findOne({ _id: req.params.id, kind: 'seller', seller: req.user._id });
+    if (!coupon) return res.status(404).json({ message: 'Voucher not found' });
+    const payload = normalizeCouponPayload({ ...coupon.toObject(), ...req.body });
+    payload.kind = 'seller';
+    payload.seller = req.user._id;
+    if (!payload.code) return res.status(400).json({ message: 'Coupon code is required' });
+    if (!['percentage', 'fixed'].includes(payload.type)) {
+      return res.status(400).json({ message: 'Coupon type must be percentage or fixed' });
+    }
+    const duplicate = await Coupon.findOne({ code: payload.code, _id: { $ne: coupon._id } });
+    if (duplicate) return res.status(400).json({ message: 'Coupon code already exists' });
+    Object.assign(coupon, {
+      code: payload.code, type: payload.type, value: payload.value,
+      minOrderAmount: payload.minOrderAmount, maxDiscount: payload.maxDiscount,
+      usageLimit: payload.usageLimit, minItemCount: payload.minItemCount ?? 0,
+      perUserLimit: payload.perUserLimit, maxUsers: payload.maxUsers,
+      collectible: payload.collectible, isActive: payload.isActive
+    });
+    if (payload.startsAt) coupon.startsAt = payload.startsAt;
+    if (payload.expiresAt) coupon.expiresAt = payload.expiresAt;
+    await coupon.save();
+    res.json({ message: 'Voucher updated', coupon });
+  } catch (err) {
+    res.status(400).json({ message: err.message || 'Invalid coupon data' });
+  }
+};
+
+exports.deleteSellerCoupon = async (req, res) => {
+  try {
+    const coupon = await Coupon.findOneAndDelete({ _id: req.params.id, kind: 'seller', seller: req.user._id });
+    if (!coupon) return res.status(404).json({ message: 'Voucher not found' });
+    res.json({ message: 'Voucher deleted' });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -212,6 +440,11 @@ exports.updateCoupon = async (req, res) => {
     coupon.perUserLimit = payload.perUserLimit;
     coupon.maxUsers = payload.maxUsers;
     coupon.isActive = payload.isActive;
+    coupon.collectible = payload.collectible;
+    // Admin edits never change a voucher's kind/seller scope: a platform
+    // voucher stays platform (seller null); a seller voucher keeps its
+    // original seller. Kind changes are not offered in the admin UI.
+    if ((coupon.kind || 'platform') === 'platform') coupon.seller = null;
     coupon.isFeatured = payload.isFeatured;
     coupon.featuredTitle = payload.featuredTitle || 'VIP Promo Code';
     coupon.featuredSubtitle = payload.featuredSubtitle || 'Use promo code below at checkout to unlock instant discounts.';
@@ -333,7 +566,8 @@ exports.listPublicCoupons = async (req, res) => {
     const allCoupons = await Coupon.find({
       $or: [{ isActive: true }, { isActive: { $exists: false } }],
     })
-      .select('code type value maxDiscount minOrderAmount minItemCount startsAt expiresAt isActive isFeatured featuredTitle featuredSubtitle')
+      .select('code type value maxDiscount minOrderAmount minItemCount startsAt expiresAt isActive isFeatured featuredTitle featuredSubtitle kind seller collectible')
+      .populate('seller', 'sellerApplication.storeName name')
       .sort({ minOrderAmount: 1 })
       .lean();
 
@@ -352,3 +586,87 @@ exports.listPublicCoupons = async (req, res) => {
 };
 
 module.exports.validateCouponDoc = validateCouponDoc;
+module.exports.validateCouponsForOrder = validateCouponsForOrder;
+module.exports.countUserCouponUses = countUserCouponUses;
+
+// ─── Voucher Centre (Phase 4) ────────────────────────────────────────────────
+
+// Public: collectible, currently-live vouchers (platform + seller).
+// Optional ?seller=<id> narrows to one seller's vouchers (product page).
+exports.listVoucherCentre = async (req, res) => {
+  try {
+    const now = new Date();
+    const filter = {
+      collectible: true,
+      isActive: true,
+      startsAt: { $lte: now },
+      expiresAt: { $gte: now }
+    };
+    if (req.query.seller) filter.seller = req.query.seller;
+    if (req.query.kind === 'platform' || req.query.kind === 'seller') filter.kind = req.query.kind;
+    const vouchers = await Coupon.find(filter)
+      .select('code type value maxDiscount minOrderAmount minItemCount startsAt expiresAt kind seller collectible usageLimit usedCount')
+      .populate('seller', 'sellerApplication.storeName name')
+      .sort({ kind: 1, value: -1 })
+      .lean();
+    const open = vouchers.filter((v) => v.usageLimit == null || (v.usedCount || 0) < v.usageLimit);
+    res.json(open);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Buyer collects a voucher into My Vouchers. Collecting is not redeeming:
+// usage limits are still enforced at order time.
+exports.collectVoucher = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const coupon = await Coupon.findOne({ code });
+    if (!coupon) return res.status(404).json({ message: 'Voucher not found' });
+    if (!coupon.collectible) return res.status(400).json({ message: 'This voucher cannot be collected — type its code at checkout instead' });
+    if (!coupon.isActive) return res.status(400).json({ message: 'Voucher is not active' });
+    const now = new Date();
+    if (now < coupon.startsAt || now > coupon.expiresAt) {
+      return res.status(400).json({ message: 'Voucher is not currently valid' });
+    }
+    const existing = await VoucherCollection.findOne({ user: req.user._id, coupon: coupon._id });
+    if (existing) return res.json({ message: 'Voucher already in your collection', alreadyCollected: true });
+    await VoucherCollection.create({ user: req.user._id, coupon: coupon._id });
+    res.status(201).json({ message: 'Voucher collected', code: coupon.code });
+  } catch (err) {
+    if (err?.code === 11000) return res.json({ message: 'Voucher already in your collection', alreadyCollected: true });
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Buyer: their collected vouchers, with live validity + remaining uses.
+exports.listMyVouchers = async (req, res) => {
+  try {
+    const now = new Date();
+    const collected = await VoucherCollection.find({ user: req.user._id })
+      .populate({
+        path: 'coupon',
+        select: 'code type value maxDiscount minOrderAmount minItemCount startsAt expiresAt kind seller collectible isActive usageLimit usedCount perUserLimit',
+        populate: { path: 'seller', select: 'sellerApplication.storeName name' }
+      })
+      .sort({ collectedAt: -1 })
+      .lean();
+    const result = await Promise.all(collected.map(async (row) => {
+      const c = row.coupon;
+      if (!c) return null;
+      const usedByMe = await countUserCouponUses(req.user._id, c.code);
+      const expired = now > new Date(c.expiresAt) || now < new Date(c.startsAt);
+      const exhausted = c.usageLimit != null && (c.usedCount || 0) >= c.usageLimit;
+      const perUserDone = c.perUserLimit != null && usedByMe >= c.perUserLimit;
+      return {
+        ...c,
+        collectedAt: row.collectedAt,
+        usedByMe,
+        status: !c.isActive ? 'inactive' : expired ? 'expired' : exhausted ? 'fully-redeemed' : perUserDone ? 'usage-limit-reached' : 'valid'
+      };
+    }));
+    res.json(result.filter(Boolean));
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};

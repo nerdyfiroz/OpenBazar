@@ -10,6 +10,10 @@ const FlashSaleApplicationSchema = new mongoose.Schema({
   requestedPrice: { type: Number, required: true, min: 0 },             // final sale price
   proposedStartAt: { type: Date, required: true },
   proposedEndAt: { type: Date, required: true },
+  // Phase 4 — max units of this product one buyer may buy at the flash
+  // sale price (null = no limit). Copied to Product.flashSalePerUserLimit
+  // on approval and enforced at order time.
+  perUserLimit: { type: Number, default: null, min: 1 },
 
   // Admin decision
   status: {

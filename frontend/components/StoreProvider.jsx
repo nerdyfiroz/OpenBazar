@@ -9,6 +9,10 @@ export function StoreProvider({ children }) {
   const [token, setToken] = useState('');
   const [cart, setCart] = useState([]);
   const [wishlist, setWishlist] = useState([]);
+  // Phase 4 — applied vouchers: at most 1 platform + 1 seller voucher
+  // per order. `coupon` (legacy, single) is kept in sync as the first
+  // voucher so existing consumers (cart, checkout) keep working.
+  const [coupons, setCoupons] = useState([]);
   const [coupon, setCoupon] = useState(null);
 
   const buildCartKey = (item) => {
@@ -28,6 +32,7 @@ export function StoreProvider({ children }) {
       const savedCart = localStorage.getItem('ob_cart');
       const savedWishlist = localStorage.getItem('ob_wishlist');
       const savedCoupon = localStorage.getItem('ob_coupon');
+      const savedCoupons = localStorage.getItem('ob_coupons');
 
       if (savedUser) setUser(JSON.parse(savedUser));
       if (savedToken) setToken(savedToken);
@@ -45,7 +50,15 @@ export function StoreProvider({ children }) {
         const parsedWishlist = JSON.parse(savedWishlist);
         setWishlist(Array.isArray(parsedWishlist) ? parsedWishlist : []);
       }
-      if (savedCoupon) setCoupon(JSON.parse(savedCoupon));
+      if (savedCoupons) {
+        try {
+          const parsed = JSON.parse(savedCoupons);
+          if (Array.isArray(parsed) && parsed.length) {
+            setCoupons(parsed);
+            setCoupon(parsed[0]);
+          } else if (savedCoupon) setCoupon(JSON.parse(savedCoupon));
+        } catch { if (savedCoupon) setCoupon(JSON.parse(savedCoupon)); }
+      } else if (savedCoupon) setCoupon(JSON.parse(savedCoupon));
     } catch {
       // ignore storage parsing error
     }
@@ -91,10 +104,14 @@ export function StoreProvider({ children }) {
   }, [token]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      if (coupons.length) localStorage.setItem('ob_coupons', JSON.stringify(coupons));
+      else localStorage.removeItem('ob_coupons');
+    }
     if (typeof window === 'undefined') return;
     if (coupon) localStorage.setItem('ob_coupon', JSON.stringify(coupon));
     else localStorage.removeItem('ob_coupon');
-  }, [coupon]);
+  }, [coupons, coupon]);
 
   const login = ({ nextUser, nextToken }) => {
     setUser(nextUser);
@@ -109,14 +126,24 @@ export function StoreProvider({ children }) {
   const logout = () => {
     setUser(null);
     setToken('');
-    setCart([]);
+    // Phase 2: do NOT clear the cart on logout. The guest cart (ob_cart)
+    // persists across logout so a signed-out shopper keeps their items.
+    // Only the account session, wishlist sync state and coupon are cleared.
     setWishlist([]);
     setCoupon(null);
+    setCoupons([]);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('ob_user');
       localStorage.removeItem('ob_token');
       localStorage.removeItem('token');
       localStorage.removeItem('ob_coupon');
+      localStorage.removeItem('ob_coupons');
+    }
+  };
+
+  const clearCart = () => {
+    setCart([]);
+    if (typeof window !== 'undefined') {
       localStorage.removeItem('ob_cart');
     }
   };
@@ -139,7 +166,10 @@ export function StoreProvider({ children }) {
         ));
       }
 
-      const effectivePrice = nextItem.unitPrice ?? (nextItem.discountPrice ?? nextItem.price);
+      // Phase 4 — price through the sale-window helper: an expired
+      // sale never lands in the cart at the sale price.
+      const { effectivePriceOf } = require('../utils/price');
+      const effectivePrice = nextItem.unitPrice ?? effectivePriceOf(nextItem);
       return [...prev, { ...nextItem, unitPrice: effectivePrice, quantity }];
     });
 
@@ -206,18 +236,33 @@ export function StoreProvider({ children }) {
     });
   };
 
+  // Phase 4 — apply one voucher code. The server validates the whole
+  // set (existing + new) so the 1 platform + 1 seller rule and the
+  // seller scope are enforced before anything is stored. The server
+  // re-validates everything again at order time — this is a preview.
   const applyCoupon = async (code, totalItems = 0) => {
     const normalized = code.toUpperCase().trim();
     if (!normalized) return { ok: false, message: 'Coupon code is required' };
 
     // totalItems passed in from the caller so we always get the live cart quantity
     const itemCount = totalItems || cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+    const codes = [...new Set([...coupons.map((c) => c.code), normalized])];
 
     try {
       const res = await fetch(`${API_BASE}/coupons/validate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: normalized, subtotal, totalItems: itemCount })
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          codes,
+          subtotal,
+          totalItems: itemCount,
+          // The server loads these products itself to compute a seller
+          // voucher's eligible subtotal — no client prices are trusted.
+          items: cart.map((item) => ({ product: item._id, quantity: item.quantity }))
+        })
       });
 
       const data = await res.json();
@@ -225,37 +270,60 @@ export function StoreProvider({ children }) {
         return { ok: false, message: data?.message || 'Invalid coupon code' };
       }
 
-      const nextCoupon = {
-        code: data.coupon.code,
-        type: data.coupon.type,
-        value: data.coupon.value,
-        maxDiscount: data.coupon.maxDiscount,
-        minOrderAmount: data.coupon.minOrderAmount
-      };
+      const nextCoupons = (data.coupons || []).map((c) => ({
+        code: c.code,
+        type: c.type,
+        value: c.value,
+        maxDiscount: c.maxDiscount,
+        minOrderAmount: c.minOrderAmount,
+        kind: c.kind || 'platform',
+        seller: c.seller || null,
+        collectible: Boolean(c.collectible)
+      }));
 
-      setCoupon(nextCoupon);
-      return { ok: true, message: `${nextCoupon.code} applied` };
+      setCoupons(nextCoupons);
+      setCoupon(nextCoupons[0] || null);
+      return { ok: true, message: `${normalized} applied` };
     } catch {
       return { ok: false, message: 'Failed to validate coupon. Try again.' };
     }
   };
 
+  const clearCouponCode = (code) => {
+    const next = coupons.filter((c) => c.code !== code);
+    setCoupons(next);
+    setCoupon(next[0] || null);
+  };
+
   const subtotal = useMemo(() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [cart]);
 
+  // Phase 4 — discount across all applied vouchers. A seller voucher
+  // discounts ONLY its own seller's items in the cart; a platform
+  // voucher discounts the whole subtotal. Capped at the subtotal.
   const couponDiscount = useMemo(() => {
-    if (!coupon) return 0;
-
-    if (coupon.type === 'percentage') {
-      const raw = (subtotal * Number(coupon.value || 0)) / 100;
-      if (coupon.maxDiscount !== null && coupon.maxDiscount !== undefined) {
-        return Math.min(raw, Number(coupon.maxDiscount || 0), subtotal);
+    const list = coupons.length ? coupons : (coupon ? [coupon] : []);
+    if (!list.length) return 0;
+    let total = 0;
+    for (const c of list) {
+      const eligible = (c.kind || 'platform') === 'seller' && c.seller
+        ? cart.reduce((sum, item) => (
+            String(item.seller?._id || item.seller || '') === String(c.seller)
+              ? sum + Number(item.unitPrice || 0) * Number(item.quantity || 0)
+              : sum
+          ), 0)
+        : subtotal;
+      if (eligible <= 0) continue;
+      if (c.type === 'percentage') {
+        const raw = (eligible * Number(c.value || 0)) / 100;
+        total += (c.maxDiscount !== null && c.maxDiscount !== undefined)
+          ? Math.min(raw, Number(c.maxDiscount || 0), eligible)
+          : Math.min(raw, eligible);
+      } else if (c.type === 'fixed') {
+        total += Math.min(Number(c.value || 0), eligible);
       }
-      return Math.min(raw, subtotal);
     }
-
-    if (coupon.type === 'fixed') return Math.min(Number(coupon.value || 0), subtotal);
-    return 0;
-  }, [coupon, subtotal]);
+    return Math.min(total, subtotal);
+  }, [coupons, coupon, subtotal, cart]);
 
   const value = {
     user,
@@ -263,6 +331,7 @@ export function StoreProvider({ children }) {
     cart,
     wishlist,
     coupon,
+    coupons,
     subtotal,
     couponDiscount,
     cartDrawerOpen,
@@ -274,9 +343,11 @@ export function StoreProvider({ children }) {
     addToCart,
     updateQuantity,
     removeFromCart,
+    clearCart,
     toggleWishlist,
     applyCoupon,
-    clearCoupon: () => setCoupon(null)
+    clearCouponCode,
+    clearCoupon: () => { setCoupon(null); setCoupons([]); }
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

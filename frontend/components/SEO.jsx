@@ -21,6 +21,10 @@ function toAbsoluteUrl(url) {
  *   type            – OG type: 'website' | 'product' | 'article'
  *   noindex         – if true, sends noindex,follow
  *   jsonLd          – JSON-LD object or array (structured data)
+ *   noDefaultImage  – if true, no og:image / twitter:image is emitted when
+ *                     no image is supplied (product pages: never fall back
+ *                     to the logo — a product without a photo gets no image
+ *                     tag rather than a misleading brand image)
  *   keywords        – comma-separated keyword string
  *   publishedTime   – ISO date string for articles
  *   modifiedTime    – ISO date string for articles
@@ -35,21 +39,22 @@ export default function SEO({
   type = 'website',
   noindex = false,
   jsonLd,
+  noDefaultImage = false,
   keywords,
   publishedTime,
   modifiedTime,
   author,
   locale = 'en_BD',
 }) {
-  const fullTitle = title ? `${title} | ${SITE_NAME}` : `${SITE_NAME} — Bangladesh's Trusted Online Marketplace`;
+  const fullTitle = title ? `${title} | ${SITE_NAME}` : `${SITE_NAME} — Online Marketplace in Bangladesh`;
   const canon = canonical ? toAbsoluteUrl(canonical) : SITE_URL;
-  const ogImage = toAbsoluteUrl(image || '/api/logo');
+  const ogImage = image ? toAbsoluteUrl(image) : (noDefaultImage ? '' : toAbsoluteUrl('/api/logo'));
 
   const metaDescription = description
-    || 'Buy fresh mangoes, electronics, fashion, beauty & groceries from verified sellers on OpenBazar. Secure bKash/Nagad payments, fast delivery across Bangladesh. Summer mango sale on now!';
+    || 'Shop electronics, fashion, beauty, home & groceries from sellers on OpenBazar. Cash on Delivery, bKash, Nagad & Rocket, with delivery across Bangladesh.';
 
   const metaKeywords = keywords
-    || 'buy mango online Bangladesh, fresh mango delivery, আম কিনুন অনলাইন, আম ডেলিভারি বাংলাদেশ, summer mango sale, Rajshahi mango buy, Chapai mango online, OpenBazar, online marketplace Bangladesh, e-commerce BD, electronics Bangladesh, fashion BD, grocery delivery Bangladesh';
+    || 'OpenBazar, online marketplace Bangladesh, e-commerce BD, electronics Bangladesh, fashion BD, grocery delivery Bangladesh, cash on delivery Bangladesh';
 
   // Normalize JSON-LD to always be an array for multi-schema support
   const jsonLdArray = jsonLd
@@ -74,23 +79,30 @@ export default function SEO({
         content={noindex ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'}
       />
 
-      {/* ── Hreflang (bilingual: English + Bangla) ── */}
+      {/* ── Hreflang ──
+        Phase 2: the BN hreflang alternate was REMOVED. The header EN/বাং
+        switcher only flips localStorage ('ob_lang') and reloads the SAME
+        URL — it produces no real Bangla URL (/bn/… or ?lang=bn), so
+        claiming a 'bn' alternate (and a bn_BD OG locale alternate) was
+        false. Only en-BD / x-default are claimed now. */}
       <link rel="alternate" hrefLang="en-BD" href={canon} />
-      <link rel="alternate" hrefLang="bn" href={canon} />
       <link rel="alternate" hrefLang="x-default" href={SITE_URL} />
 
       {/* ── Open Graph ── */}
       <meta property="og:site_name" content={SITE_NAME} />
       <meta property="og:locale" content={locale} />
-      <meta property="og:locale:alternate" content="bn_BD" />
       <meta property="og:title" content={fullTitle} />
       <meta property="og:description" content={metaDescription} />
       <meta property="og:type" content={type} />
       <meta property="og:url" content={canon} />
-      <meta property="og:image" content={ogImage} />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={`${SITE_NAME} — ${title || 'Online Marketplace Bangladesh'}`} />
+      {ogImage && (
+        <>
+          <meta property="og:image" content={ogImage} />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:alt" content={`${SITE_NAME} — ${title || 'Online Marketplace Bangladesh'}`} />
+        </>
+      )}
 
       {/* Article-specific OG */}
       {publishedTime && <meta property="article:published_time" content={publishedTime} />}
@@ -102,8 +114,8 @@ export default function SEO({
       <meta name="twitter:creator" content="@OpenBazarBD" />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={metaDescription} />
-      <meta name="twitter:image" content={ogImage} />
-      <meta name="twitter:image:alt" content={`${SITE_NAME} — ${title || 'Online Marketplace Bangladesh'}`} />
+      {ogImage && <meta name="twitter:image" content={ogImage} />}
+      {ogImage && <meta name="twitter:image:alt" content={`${SITE_NAME} — ${title || 'Online Marketplace Bangladesh'}`} />}
 
       {/* ── JSON-LD Structured Data ── */}
       {jsonLdArray && jsonLdArray.map((schema, i) => (

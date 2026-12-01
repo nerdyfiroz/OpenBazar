@@ -1,6 +1,18 @@
 // Invoice Controller: Premium HTML/PDF-ready multi-vendor invoice generator
 const Order = require('../models/Order');
 const User = require('../models/User');
+const { verifyOrderAccessToken } = require('../utils/signature');
+
+const accessDeniedHtml = (title, message) => `
+  <!DOCTYPE html>
+  <html>
+    <head><title>${title} — OpenBazar</title></head>
+    <body style="font-family:sans-serif; text-align:center; padding:50px;">
+      <h2>${title}</h2>
+      <p>${message}</p>
+    </body>
+  </html>
+`;
 
 exports.getInvoice = async (req, res) => {
   try {
@@ -21,23 +33,40 @@ exports.getInvoice = async (req, res) => {
       `);
     }
 
-    // Permission check if authenticated
+    // Access control: an invoice is never public by ID.
+    // - Authenticated: only the order owner, a seller of an item in it, or an admin.
+    // - Unauthenticated: only with a valid per-order access token (?token=), i.e.
+    //   HMAC-SHA256 of "<orderId>.<phone on the order>" keyed by JWT_SECRET,
+    //   issued to the buyer at order creation (see utils/signature.js).
+    //   A valid token proves knowledge of the phone on the order, so the
+    //   token holder is treated as the buyer.
+    // Anyone else gets 401 (unauthenticated) or 403 (authenticated, not a party)
+    // — never the invoice, and never guest PII.
+    const guestPhone = order.guestCustomer?.phone || order.user?.phone || '';
+    let allowed = false;
     if (req.user) {
       const isBuyer = order.user && String(order.user._id || order.user) === String(req.user._id);
       const isAdmin = req.user.role === 'admin';
-      const isSeller = order.products.some(p => String(p.seller) === String(req.user._id));
-
-      if (!isBuyer && !isAdmin && !isSeller) {
-        return res.status(403).send(`
-          <!DOCTYPE html>
-          <html>
-            <head><title>Access Denied — OpenBazar</title></head>
-            <body style="font-family:sans-serif; text-align:center; padding:50px;">
-              <h2>Access Denied</h2>
-              <p>You do not have permission to view this invoice.</p>
-            </body>
-          </html>
-        `);
+      const isSeller = (order.products || []).some((p) => String(p.seller) === String(req.user._id));
+      allowed = Boolean(isBuyer || isAdmin || isSeller);
+      if (!allowed) {
+        return res.status(403).send(accessDeniedHtml(
+          'Access Denied',
+          'You do not have permission to view this invoice.'
+        ));
+      }
+    } else {
+      const token = String(req.query.token || '');
+      allowed = Boolean(token) && verifyOrderAccessToken({
+        orderId: order._id,
+        phone: guestPhone,
+        token
+      });
+      if (!allowed) {
+        return res.status(401).send(accessDeniedHtml(
+          'Sign in required',
+          'This invoice is private. Sign in as the buyer, or open it with the secure link sent to you when you placed the order.'
+        ));
       }
     }
 

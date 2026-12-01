@@ -167,7 +167,7 @@ export default function BecomeSellerPage() {
         </header>
 
         {message && (
-          <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-700">{message}</p>
+          <p className="rounded-lg border border-mango-100 bg-mango-50 px-3 py-2 text-sm text-mango-700">{message}</p>
         )}
 
         {loading ? (
@@ -223,7 +223,7 @@ export default function BecomeSellerPage() {
                   <button
                     type="submit"
                     disabled={submittingApplication || (applicationStatus === 'pending' && statusData?.role !== 'seller')}
-                    className="rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-70"
+                    className="btn-primary"
                   >
                     {submittingApplication ? 'Submitting...' : (applicationStatus === 'pending' && statusData?.role !== 'seller') ? 'Application Pending Review' : statusData?.role === 'seller' ? 'Update Profile' : 'Submit Seller Application'}
                   </button>
@@ -265,7 +265,7 @@ export default function BecomeSellerPage() {
                     <button
                       type="submit"
                       disabled={submittingBadge || badgeStatus === 'pending' || statusData?.isSellerVerifiedBadge}
-                      className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-70"
+                      className="btn-brand"
                     >
                       {submittingBadge ? 'Submitting...' : statusData?.isSellerVerifiedBadge ? 'Already Verified' : badgeStatus === 'pending' ? 'Badge Request Pending' : 'Submit Verified Badge Request'}
                     </button>

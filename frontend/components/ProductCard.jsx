@@ -4,6 +4,8 @@ import { useStore } from './StoreProvider';
 import { resolveImageSrc } from '../utils/resolveImageSrc';
 import VerifiedBadge from './VerifiedBadge';
 import SmartImage from './SmartImage';
+import FlashSaleCountdown from './FlashSaleCountdown';
+import { isSaleActive, effectivePriceOf } from '../utils/price';
 
 function extractImages(product) {
   const list = [];
@@ -27,7 +29,7 @@ function extractImages(product) {
   add(product?.photoUrl);
   add(product?.thumbnail);
 
-  return list.length ? list : ['/placeholder.png'];
+  return list.length ? list : ['/placeholder.svg'];
 }
 
 export default function ProductCard({ product }) {
@@ -36,9 +38,13 @@ export default function ProductCard({ product }) {
   const [justAdded, setJustAdded] = useState(false);
 
   const isWished = wishlist.some((item) => item._id === product._id);
-  const hasDiscount = Number(product.discountPrice) > 0 && product.discountPrice < product.price;
+  // Phase 4 — price/discount only when the sale window is actually open;
+  // an expired sale shows the base price with no discount badge.
+  const saleActive = isSaleActive(product);
+  const shownPrice = effectivePriceOf(product);
+  const hasDiscount = saleActive && shownPrice < Number(product.price || 0);
   const discountPercent = hasDiscount
-    ? Math.round(((product.price - product.discountPrice) / product.price) * 100)
+    ? Math.round(((product.price - shownPrice) / product.price) * 100)
     : 0;
 
   const images = extractImages(product);
@@ -63,7 +69,7 @@ export default function ProductCard({ product }) {
     <article
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)] transition-all duration-300 hover:-translate-y-1 hover:border-indigo-300/80 hover:shadow-[0_16px_32px_rgba(99,102,241,0.12)]"
+      className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)] transition-all duration-300 hover:-translate-y-1 hover:border-brand-700/40 hover:shadow-[0_16px_32px_rgba(20,83,45,0.12)]"
     >
       {/* ── Top Image Container ── */}
       <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-slate-50 border border-slate-100">
@@ -78,11 +84,22 @@ export default function ProductCard({ product }) {
           />
         </Link>
 
-        {/* Discount Badge */}
+        {/* Discount Badge — only while the sale window is open */}
         {hasDiscount && (
-          <div className="absolute left-2.5 top-2.5 z-10 flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-2.5 py-1 text-[11px] font-black text-white shadow-md shadow-rose-500/20">
+          <div className="absolute left-2.5 top-2.5 z-10 flex items-center gap-1 rounded-full bg-mango-500 px-2.5 py-1 text-[11px] font-black text-white shadow-md shadow-mango-500/20">
             <span>🔥</span>
             <span>-{discountPercent}%</span>
+          </div>
+        )}
+
+        {/* Phase 4 — OpenBazar Choice badge */}
+        {product.isChoice && (
+          <div className="absolute left-2.5 z-10 flex items-center gap-1 rounded-full bg-brand-700 px-2.5 py-1 text-[11px] font-black text-white shadow-md"
+            style={{ top: hasDiscount ? 38 : 10 }}
+            title="OpenBazar Choice — curated pick"
+          >
+            <span>✓</span>
+            <span>Choice</span>
           </div>
         )}
 
@@ -126,7 +143,7 @@ export default function ProductCard({ product }) {
           {/* Product Title */}
           <Link
             href={`/product/${product._id}`}
-            className="line-clamp-2 text-xs font-bold text-slate-800 group-hover:text-indigo-600 transition-colors leading-relaxed"
+            className="line-clamp-2 text-xs font-bold text-slate-800 group-hover:text-brand-700 transition-colors leading-relaxed"
             title={product.name}
           >
             {product.name}
@@ -136,8 +153,8 @@ export default function ProductCard({ product }) {
         <div>
           {/* Price block */}
           <div className="flex items-baseline gap-2">
-            <span className="text-base font-black text-slate-900">
-              ৳{Number(product.discountPrice ?? product.price).toFixed(0)}
+            <span className="text-xl font-extrabold text-mango-600">
+              ৳{Number(shownPrice).toFixed(0)}
             </span>
             {hasDiscount && (
               <span className="text-xs font-semibold text-slate-400 line-through">
@@ -146,13 +163,35 @@ export default function ProductCard({ product }) {
             )}
           </div>
 
-          {/* Ratings & Orders */}
-          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-            <div className="flex items-center gap-1">
-              <span className="text-amber-400">★</span>
-              <span className="font-bold text-slate-700">{Number(product.rating || 4.5).toFixed(1)}</span>
-              <span>({product.numReviews || 0})</span>
+          {/* Phase 4 — live flash-sale countdown + stock remaining */}
+          {saleActive && product.saleEndAt && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <FlashSaleCountdown endsAt={product.saleEndAt} compact />
+              {Number(product.stock || 0) > 0 && Number(product.stock || 0) < 9999 && (
+                <span className="text-[11px] font-bold text-slate-500">
+                  {Number(product.stock)} left in stock
+                </span>
+              )}
             </div>
+          )}
+          {product.isChoice && product.choiceFastDelivery && (
+            <p className="mt-1 text-[11px] font-bold text-brand-700">🚚 1–3 day delivery</p>
+          )}
+
+          {/* Ratings & Orders — never invent a rating: no reviews means no stars */}
+          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+            {Number(product.numReviews || 0) > 0 ? (
+              <div className="flex items-center gap-1">
+                <span className="text-amber-400">★</span>
+                <span className="font-bold text-slate-700">{Number(product.rating).toFixed(1)}</span>
+                <span>({product.numReviews})</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                <span className="text-slate-300">☆☆☆☆☆</span>
+                <span className="font-semibold text-slate-500">No reviews yet</span>
+              </div>
+            )}
             {product.soldCount > 0 && (
               <span className="text-[10px] text-slate-400 font-medium">
                 {product.soldCount} sold
@@ -168,7 +207,7 @@ export default function ProductCard({ product }) {
               className={`w-full flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-extrabold transition-all duration-200 shadow-sm ${
                 justAdded
                   ? 'bg-emerald-600 text-white shadow-emerald-500/25'
-                  : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 hover:shadow-md hover:shadow-indigo-500/20 active:scale-[0.98]'
+                  : 'bg-mango-500 text-white hover:bg-mango-600 hover:shadow-md hover:shadow-mango-500/20 active:scale-[0.98]'
               }`}
             >
               {justAdded ? (

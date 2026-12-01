@@ -33,7 +33,6 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [sortBy, setSortBy] = useState('popular');
   const [isFollowing, setIsFollowing] = useState(false);
-  const [followerCount, setFollowerCount] = useState(1280);
   const [showShareModal, setShowShareModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [aboutExpanded, setAboutExpanded] = useState(false);
@@ -63,8 +62,6 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
       const followed = JSON.parse(localStorage.getItem('ob_followed_sellers') || '[]');
       const isAlreadyFollowing = followed.includes(String(id));
       setIsFollowing(isAlreadyFollowing);
-      // Base follower count + 1 if currently following
-      setFollowerCount(1280 + (isAlreadyFollowing ? 1 : 0));
     } catch {
       // Fallback silently
     }
@@ -75,7 +72,6 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
     if (!id) return;
     const nextState = !isFollowing;
     setIsFollowing(nextState);
-    setFollowerCount((prev) => (nextState ? prev + 1 : Math.max(0, prev - 1)));
 
     try {
       const followed = JSON.parse(localStorage.getItem('ob_followed_sellers') || '[]');
@@ -130,17 +126,12 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
     );
   }, [products]);
 
+  // Honest rating: only real reviews count. No reviews → null ("No reviews yet").
   const avgRating = useMemo(() => {
-    if (allReviews.length) {
-      const sum = allReviews.reduce((acc, r) => acc + Number(r.rating || 5), 0);
-      return (sum / allReviews.length).toFixed(1);
-    }
-    if (products.length) {
-      const sum = products.reduce((acc, p) => acc + Number(p.rating || 4.5), 0);
-      return (sum / products.length).toFixed(1);
-    }
-    return '4.8';
-  }, [allReviews, products]);
+    if (!allReviews.length) return null;
+    const sum = allReviews.reduce((acc, r) => acc + Number(r.rating || 5), 0);
+    return (sum / allReviews.length).toFixed(1);
+  }, [allReviews]);
 
   const ratingCounts = useMemo(() => {
     const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
@@ -149,15 +140,12 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
         const star = Math.min(5, Math.max(1, Math.round(r.rating || 5)));
         counts[star] = (counts[star] || 0) + 1;
       });
-    } else {
-      counts[5] = Math.round(products.length * 0.8) || 12;
-      counts[4] = Math.round(products.length * 0.15) || 3;
-      counts[3] = Math.round(products.length * 0.05) || 1;
     }
+    // No reviews → all counts stay 0; never fabricate a breakdown.
     return counts;
-  }, [allReviews, products]);
+  }, [allReviews]);
 
-  const totalReviewsCount = allReviews.length || (products.length * 4) || 24;
+  const totalReviewsCount = allReviews.length;
 
   // Categories list
   const categories = useMemo(() => {
@@ -244,7 +232,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
           </p>
           <Link
             href="/category"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-orange-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 hover:bg-orange-600 transition"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-mango-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-mango-500/20 hover:bg-mango-600 transition"
           >
             ← Back to OpenBazar Marketplace
           </Link>
@@ -256,9 +244,16 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/seller/${seller._id || id}`;
   const sellerName = seller.storeName || seller.name || 'Storefront';
-  const isVerified = Boolean(seller.isSellerVerifiedBadge || seller.isVerified);
+  // The badge shows ONLY when the admin granted the verified badge via the
+  // separate badge flow (document review + verification-fee confirmation).
+  // Email verification (isVerified) is NOT the seller badge.
+  const isVerified = Boolean(seller.isSellerVerifiedBadge);
   const avatarPhoto = seller.photoUrl ? `${API_BASE.replace(/\/api$/, '')}${seller.photoUrl}` : null;
-  const storeDescription = seller.bio || seller.description || `${sellerName} is a verified business selling authentic, quality products on OpenBazar. Fast delivery across Bangladesh and top customer support.`;
+  // Never describe a seller as "verified" unless the badge is truly granted.
+  const storeDescription = seller.bio || seller.description
+    || (isVerified
+      ? `${sellerName} is a verified seller on OpenBazar, selling quality products with delivery across Bangladesh.`
+      : `${sellerName} sells quality products on OpenBazar with delivery across Bangladesh.`);
 
   const jsonLd = [
     {
@@ -268,11 +263,8 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
       url: canonical,
       image: avatarPhoto || `${siteUrl}/api/logo`,
       description: storeDescription,
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: avgRating,
-        reviewCount: totalReviewsCount,
-      },
+      // Only emit AggregateRating when real reviews exist.
+      ...(avgRating ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: avgRating, reviewCount: totalReviewsCount } } : {}),
     },
     {
       '@context': 'https://schema.org',
@@ -300,10 +292,10 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
         ═══════════════════════════════════════════════════════════════════ */}
         <section className="relative overflow-hidden bg-slate-900">
           {/* Cover Banner Image / Gradient Background */}
-          <div className="relative h-48 w-full md:h-72 lg:h-80 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900">
+          <div className="relative h-48 w-full md:h-72 lg:h-80 bg-brand-900">
             {/* Pattern Overlay */}
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,rgba(249,115,22,0.25),transparent_60%)]" />
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_70%,rgba(99,102,241,0.2),transparent_50%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_70%,rgba(234,88,12,0.2),transparent_50%)]" />
             
             {/* Soft dark gradient vignette */}
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30" />
@@ -326,7 +318,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                       className="object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-gradient-to-tr from-orange-500 via-amber-500 to-indigo-600 font-black text-3xl sm:text-5xl text-white shadow-inner">
+                    <div className="flex h-full w-full items-center justify-center bg-mango-500 font-black text-3xl sm:text-5xl text-white shadow-inner">
                       {sellerName[0].toUpperCase()}
                     </div>
                   )}
@@ -351,21 +343,17 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                   <p className="text-sm font-medium text-slate-300 flex items-center gap-2">
                     <span>🏬 Official OpenBazar Storefront</span>
                     <span>•</span>
-                    <span className="text-orange-400 font-bold">Member since {new Date(seller.createdAt || Date.now()).getFullYear()}</span>
+                    <span className="text-mango-500 font-bold">Member since {new Date(seller.createdAt || Date.now()).getFullYear()}</span>
                   </p>
 
                   {/* Compact Stats Row */}
                   <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-300 pt-1">
                     <span className="flex items-center gap-1 bg-white/10 px-2.5 py-1 rounded-lg backdrop-blur">
                       <span className="text-amber-400">★</span>
-                      <strong className="text-white font-bold">{avgRating}</strong>
-                      <span className="text-slate-400">({totalReviewsCount})</span>
+                      {avgRating ? (<><strong className="text-white font-bold">{avgRating}</strong><span className="text-slate-400">({totalReviewsCount})</span></>) : (<span className="text-white font-bold">No reviews yet</span>)}
                     </span>
                     <span className="bg-white/10 px-2.5 py-1 rounded-lg backdrop-blur">
-                      👥 <strong className="text-white font-bold">{followerCount.toLocaleString()}</strong> Followers
-                    </span>
-                    <span className="bg-white/10 px-2.5 py-1 rounded-lg backdrop-blur">
-                      📦 <strong className="text-white font-bold">{totalSold > 0 ? totalSold.toLocaleString() : '500+'}</strong> Orders
+                      📦 <strong className="text-white font-bold">{totalSold.toLocaleString()}</strong> Orders
                     </span>
                     <span className="bg-white/10 px-2.5 py-1 rounded-lg backdrop-blur">
                       🛍️ <strong className="text-white font-bold">{products.length}</strong> Products
@@ -382,7 +370,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                   className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold tracking-wide transition active:scale-95 shadow-md ${
                     isFollowing
                       ? 'bg-slate-800 text-white border border-slate-700 hover:bg-slate-700'
-                      : 'bg-orange-500 text-white hover:bg-orange-600 shadow-orange-500/25'
+                      : 'bg-mango-500 text-white hover:bg-mango-600 shadow-mango-500/25'
                   }`}
                 >
                   {isFollowing ? '✓ Following' : '+ Follow Store'}
@@ -419,9 +407,11 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
         <section className="border-b border-slate-200 bg-white shadow-xs">
           <div className="mx-auto max-w-7xl px-4 py-3.5 md:px-6">
             <div className="flex items-center justify-between gap-4 overflow-x-auto text-xs font-semibold text-slate-600 scrollbar-none">
-              <span className="flex flex-shrink-0 items-center gap-1.5 text-slate-800">
-                <span className="text-green-600 font-bold">✓</span> Verified Business
-              </span>
+              {isVerified && (
+                <span className="flex flex-shrink-0 items-center gap-1.5 text-slate-800">
+                  <span className="text-green-600 font-bold">✓</span> Verified Business
+                </span>
+              )}
               <span className="flex flex-shrink-0 items-center gap-1.5 text-slate-800">
                 <span>🚚</span> Fast Nationwide Delivery
               </span>
@@ -431,9 +421,11 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
               <span className="flex flex-shrink-0 items-center gap-1.5 text-slate-800">
                 <span>↩</span> Easy 7-Day Returns
               </span>
-              <span className="flex flex-shrink-0 items-center gap-1.5 text-slate-800">
-                <span>⭐</span> Top Rated Service
-              </span>
+              {avgRating && (
+                <span className="flex flex-shrink-0 items-center gap-1.5 text-slate-800">
+                  <span>⭐</span> Top Rated Service
+                </span>
+              )}
             </div>
           </div>
         </section>
@@ -461,13 +453,13 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                 }}
                 className={`relative py-3.5 text-xs font-bold transition flex-shrink-0 ${
                   activeTab === tab.id
-                    ? 'text-orange-600'
+                    ? 'text-mango-600'
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 {tab.label}
                 {activeTab === tab.id && (
-                  <span className="absolute bottom-0 left-0 h-0.5 w-full rounded-full bg-orange-500" />
+                  <span className="absolute bottom-0 left-0 h-0.5 w-full rounded-full bg-mango-500" />
                 )}
               </button>
             ))}
@@ -496,26 +488,26 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                   <button
                     type="button"
                     onClick={() => setAboutExpanded(!aboutExpanded)}
-                    className="text-xs font-bold text-orange-500 hover:underline pt-1"
+                    className="text-xs font-bold text-mango-600 hover:underline pt-1"
                   >
                     {aboutExpanded ? 'Show Less ↑' : 'Read More ↓'}
                   </button>
                 )}
               </div>
 
-              {/* Business Meta Info */}
+              {/* Business Meta Info — only real data: no hardcoded location or response rate */}
               <div className="flex flex-wrap gap-4 text-xs bg-slate-50 p-4 rounded-xl border border-slate-100 md:min-w-[280px]">
                 <div>
-                  <p className="text-slate-400 font-semibold">Location</p>
-                  <p className="font-bold text-slate-800">📍 Dhaka, Bangladesh</p>
-                </div>
-                <div>
                   <p className="text-slate-400 font-semibold">Verification</p>
-                  <p className="font-bold text-green-700">✓ Golden Badge Verified</p>
+                  {isVerified ? (
+                    <p className="font-bold text-green-700">✓ Golden Badge Verified</p>
+                  ) : (
+                    <p className="font-bold text-slate-500">Not verified yet</p>
+                  )}
                 </div>
                 <div>
-                  <p className="text-slate-400 font-semibold">Response Rate</p>
-                  <p className="font-bold text-slate-800">⚡ 99% (Under 1 hour)</p>
+                  <p className="text-slate-400 font-semibold">Products</p>
+                  <p className="font-bold text-slate-800">🛍️ {products.length} listed</p>
                 </div>
               </div>
             </div>
@@ -524,7 +516,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
           {/* ─────────────────────────────────────────────────────────────────
               5. EXCLUSIVE OFFERS & COUPONS (SmartCouponSection)
           ───────────────────────────────────────────────────────────────── */}
-          <section id="store-offers-section" className="rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50/70 via-white to-amber-50/50 p-6 shadow-sm">
+          <section id="store-offers-section" className="rounded-2xl border border-mango-100 bg-mango-50 p-6 shadow-sm">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xl">🎟</span>
               <h2 className="text-lg font-black text-slate-900">Exclusive Store Offers</h2>
@@ -603,7 +595,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search in this store..."
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 pl-9 text-xs outline-none focus:border-orange-400 focus:ring-1 focus:ring-orange-300"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 pl-9 text-xs outline-none focus:border-mango-500 focus:ring-1 focus:ring-mango-500"
                   />
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
                 </div>
@@ -612,7 +604,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-orange-400 cursor-pointer"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-mango-500 cursor-pointer"
                 >
                   <option value="popular">Sort: Most Popular</option>
                   <option value="newest">Sort: Newest First</option>
@@ -651,7 +643,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                 <button
                   type="button"
                   onClick={() => { setSelectedCategory('all'); setSearchQuery(''); }}
-                  className="mt-3 text-xs font-bold text-orange-500 underline"
+                  className="mt-3 text-xs font-bold text-mango-600 underline"
                 >
                   Reset Filters
                 </button>
@@ -672,7 +664,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
             <h2 className="text-lg font-black text-slate-900 mb-6">Why Shop With {sellerName}?</h2>
             <div className="grid gap-6 grid-cols-2 md:grid-cols-4">
               <div className="space-y-2">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-mango-50 text-2xl">
                   ✓
                 </div>
                 <h3 className="text-xs font-bold text-slate-800">100% Genuine Products</h3>
@@ -680,7 +672,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
               </div>
 
               <div className="space-y-2">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-mango-50 text-2xl">
                   🚚
                 </div>
                 <h3 className="text-xs font-bold text-slate-800">Express Delivery</h3>
@@ -688,7 +680,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
               </div>
 
               <div className="space-y-2">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-mango-50 text-2xl">
                   🔒
                 </div>
                 <h3 className="text-xs font-bold text-slate-800">Safe Buyer Protection</h3>
@@ -696,11 +688,11 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
               </div>
 
               <div className="space-y-2">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-mango-50 text-2xl">
                   ⭐
                 </div>
                 <h3 className="text-xs font-bold text-slate-800">Top Rated Service</h3>
-                <p className="text-[11px] text-slate-500">Rated {avgRating}/5 by thousands of buyers</p>
+                <p className="text-[11px] text-slate-500">{avgRating ? `Rated ${avgRating}/5` : 'No reviews yet'}</p>
               </div>
             </div>
           </section>
@@ -714,10 +706,10 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
               <div>
                 <h2 className="text-xl font-black text-slate-900">Customer Ratings & Reviews</h2>
                 <div className="mt-3 flex items-baseline gap-3">
-                  <span className="text-4xl font-black text-slate-900">{avgRating}</span>
+                  <span className="text-4xl font-black text-slate-900">{avgRating || '—'}</span>
                   <div>
                     <div className="text-amber-400 text-sm">★★★★★</div>
-                    <p className="text-xs text-slate-500 font-medium">Based on {totalReviewsCount} buyer reviews</p>
+                    <p className="text-xs text-slate-500 font-medium">{totalReviewsCount > 0 ? `Based on ${totalReviewsCount} buyer reviews` : 'No reviews yet'}</p>
                   </div>
                 </div>
               </div>
@@ -762,7 +754,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                     <div className="flex items-center justify-between text-[11px] pt-1">
                       <span className="font-bold text-slate-800">— {r.name || 'Verified Customer'}</span>
                       {r.productName && (
-                        <span className="text-orange-600 truncate max-w-[160px]" title={r.productName}>
+                        <span className="text-mango-600 truncate max-w-[160px]" title={r.productName}>
                           {r.productName}
                         </span>
                       )}
@@ -771,24 +763,12 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                 ))}
               </div>
             ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {/* Fallback default sample reviews for display */}
-                {[
-                  { name: 'Rafiqul Islam', comment: 'Excellent product quality and very quick shipping. Highly recommended seller!', rating: 5, date: '2 days ago' },
-                  { name: 'Nusrat Jahan', comment: 'Authentic items and great customer support. Will purchase again.', rating: 5, date: '1 week ago' },
-                ].map((r, i) => (
-                  <div key={i} className="rounded-xl border border-slate-100 bg-slate-50/50 p-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="text-amber-400 text-xs">★★★★★</div>
-                      <span className="text-[10px] text-slate-400 font-medium">{r.date}</span>
-                    </div>
-                    <p className="text-xs font-medium text-slate-700 italic">&quot;{r.comment}&quot;</p>
-                    <div className="flex items-center justify-between text-[11px] pt-1">
-                      <span className="font-bold text-slate-800">— {r.name}</span>
-                      <span className="text-green-600 font-semibold">✓ Verified Purchase</span>
-                    </div>
-                  </div>
-                ))}
+              // No real reviews: show that honestly — never fabricate
+              // sample reviews for a seller who has none.
+              <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center">
+                <p className="text-3xl">⭐</p>
+                <p className="mt-3 text-sm font-semibold text-slate-700">No reviews yet</p>
+                <p className="mt-1 text-xs text-slate-500">Reviews from real buyers will appear here after a purchase.</p>
               </div>
             )}
           </section>
@@ -818,7 +798,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                 const el = document.getElementById('store-products-section');
                 if (el) el.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="flex-1 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-orange-500/20 active:scale-95"
+              className="flex-1 rounded-xl bg-mango-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-mango-500/20 active:scale-95"
             >
               Shop Products →
             </button>
@@ -856,7 +836,7 @@ export default function SellerProfile({ initialSeller = null, initialProducts = 
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-white hover:bg-orange-600"
+                  className="rounded-xl bg-mango-500 px-4 py-2 text-xs font-bold text-white hover:bg-mango-600"
                 >
                   {copiedLink ? 'Copied! ✓' : 'Copy'}
                 </button>

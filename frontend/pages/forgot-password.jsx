@@ -117,7 +117,7 @@ export default function ForgotPasswordPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-70"
+                className="btn-primary w-full"
               >
                 {loading ? 'Sending OTP...' : 'Send Reset OTP'}
               </button>
@@ -164,7 +164,7 @@ export default function ForgotPasswordPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-70"
+                className="btn-primary w-full"
               >
                 {loading ? 'Resetting...' : 'Reset Password'}
               </button>
@@ -173,14 +173,14 @@ export default function ForgotPasswordPage() {
                 type="button"
                 onClick={requestOtp}
                 disabled={loading}
-                className="w-full rounded-xl border border-orange-500 px-4 py-2.5 text-sm font-semibold text-orange-600 hover:bg-orange-50 disabled:opacity-70"
+                className="btn-outline w-full"
               >
                 Resend OTP
               </button>
             </form>
           )}
 
-          <button className="mt-3 text-sm text-orange-500 underline" onClick={() => router.push('/login')}>
+          <button className="mt-3 text-sm text-mango-600 underline" onClick={() => router.push('/login')}>
             Back to Login
           </button>
         </div>

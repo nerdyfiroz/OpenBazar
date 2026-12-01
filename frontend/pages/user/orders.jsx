@@ -5,6 +5,7 @@ import { useStore } from '../../components/StoreProvider';
 import { resolveImageSrc } from '../../utils/resolveImageSrc';
 import SmartImage from '../../components/SmartImage';
 import { getApiBase } from '../../utils/apiBase';
+import ReturnRequestForm, { ReturnStatusBadge, deliveredInfo } from '../../components/ReturnForm';
 
 const API_BASE = getApiBase();
 
@@ -12,11 +13,12 @@ const STATUS_STEPS = ['pending', 'confirmed', 'processing', 'shipped', 'delivere
 
 const STATUS_COLOR = {
   pending: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-  paid: 'bg-blue-100 text-blue-700 border-blue-200',
-  confirmed: 'bg-indigo-100 text-indigo-700 border-indigo-200',
+  paid: 'bg-brand-100 text-brand-700 border-brand-200',
+  confirmed: 'bg-brand-100 text-brand-700 border-brand-200',
   processing: 'bg-purple-100 text-purple-700 border-purple-200',
   shipped: 'bg-cyan-100 text-cyan-700 border-cyan-200',
   delivered: 'bg-green-100 text-green-700 border-green-200',
+  returned: 'bg-orange-100 text-orange-700 border-orange-200',
   cancelled: 'bg-red-100 text-red-700 border-red-200'
 };
 
@@ -27,11 +29,19 @@ const STATUS_LABEL = {
   processing: '📦 Processing',
   shipped: '🚚 Shipped',
   delivered: '🎉 Delivered',
+  returned: '↩ Returned',
   cancelled: '❌ Cancelled'
 };
 
 function TrackingProgress({ status }) {
   const currentIdx = STATUS_STEPS.indexOf(status);
+  if (status === 'returned') {
+    return (
+      <div className="mt-4 rounded-xl bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-700">
+        ↩ This order was returned.
+      </div>
+    );
+  }
   if (status === 'cancelled') {
     return (
       <div className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600">
@@ -48,12 +58,12 @@ function TrackingProgress({ status }) {
           return (
             <div key={step} className="flex flex-1 items-center">
               <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-all
-                ${done ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-400'}
-                ${active ? 'ring-2 ring-orange-300 ring-offset-1' : ''}`}>
+                ${done ? 'bg-mango-500 text-white' : 'bg-slate-200 text-slate-400'}
+                ${active ? 'ring-2 ring-mango-500 ring-offset-1' : ''}`}>
                 {done ? '✓' : i + 1}
               </div>
               {i < STATUS_STEPS.length - 1 && (
-                <div className={`h-1 flex-1 transition-all ${i < currentIdx ? 'bg-orange-400' : 'bg-slate-200'}`} />
+                <div className={`h-1 flex-1 transition-all ${i < currentIdx ? 'bg-mango-500' : 'bg-slate-200'}`} />
               )}
             </div>
           );
@@ -75,6 +85,8 @@ export default function UserOrders() {
   const [message, setMessage] = useState('');
   const [expanded, setExpanded] = useState(null);
   const [cancelling, setCancelling] = useState(null);
+  const [myReturns, setMyReturns] = useState({});
+  const [returnFormOrderId, setReturnFormOrderId] = useState(null);
 
   const cancelOrder = async (orderId) => {
     if (!confirm('Are you sure you want to cancel this order?')) return;
@@ -110,6 +122,18 @@ export default function UserOrders() {
       })
       .catch(() => setMessage('Failed to load orders. Try again.'))
       .finally(() => setLoading(false));
+    // Returns for these orders (own returns only — never another buyer's).
+    fetch(`${API_BASE}/returns/my`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((data) => {
+        const map = {};
+        (Array.isArray(data?.returns) ? data.returns : []).forEach((ret) => {
+          const oid = typeof ret.order === 'object' ? ret.order?._id : ret.order;
+          if (oid) map[oid] = ret;
+        });
+        setMyReturns(map);
+      })
+      .catch(() => {});
   }, [token]);
 
   return (
@@ -117,7 +141,7 @@ export default function UserOrders() {
       <main className="mx-auto max-w-4xl px-4 py-8">
         <div className="mb-6 flex items-center justify-between gap-3">
           <h1 className="text-3xl font-black">My Orders</h1>
-          <Link href="/category" className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600">
+          <Link href="/category" className="rounded-xl bg-mango-500 px-4 py-2 text-sm font-semibold text-white hover:bg-mango-600">
             + Shop More
           </Link>
         </div>
@@ -133,7 +157,7 @@ export default function UserOrders() {
             <p className="text-4xl">🛍️</p>
             <p className="mt-3 font-semibold text-slate-700">{message}</p>
             {!token && (
-              <Link href="/login" className="mt-4 inline-block rounded-xl bg-orange-500 px-6 py-2 text-sm font-semibold text-white hover:bg-orange-600">
+              <Link href="/login" className="mt-4 inline-block rounded-xl bg-mango-500 px-6 py-2 text-sm font-semibold text-white hover:bg-mango-600">
                 Login
               </Link>
             )}
@@ -153,6 +177,9 @@ export default function UserOrders() {
               const total = Number(order.total ?? 0);
               const tracking = order.tracking || {};
               const isOpen = expanded === order._id;
+              const ret = myReturns[order._id];
+              const returnInfo = deliveredInfo(order);
+              const canRequestReturn = order.status === 'delivered' && returnInfo.withinWindow && !ret;
 
               return (
                 <article key={order._id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -166,7 +193,8 @@ export default function UserOrders() {
                       <span className={`rounded-full border px-3 py-1 text-xs font-bold ${STATUS_COLOR[order.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
                         {STATUS_LABEL[order.status] || order.status}
                       </span>
-                      <span className="text-lg font-black text-orange-600">৳{total.toFixed(0)}</span>
+                      {ret && <ReturnStatusBadge ret={ret} />}
+                      <span className="text-lg font-black text-mango-600">৳{total.toFixed(0)}</span>
                     </div>
                   </div>
 
@@ -177,19 +205,19 @@ export default function UserOrders() {
 
                   {/* ── Courier tracking banner (if set) ── */}
                   {tracking.trackingId && (
-                    <div className="mx-5 mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-orange-50 px-4 py-3 text-sm">
+                    <div className="mx-5 mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-mango-50 px-4 py-3 text-sm">
                       <span className="text-xl">🚚</span>
                       <div className="flex-1">
-                        <p className="font-semibold text-orange-700">{tracking.courierService || 'Courier'} — Parcel ID: <span className="font-mono">{tracking.trackingId}</span></p>
+                        <p className="font-semibold text-mango-700">{tracking.courierService || 'Courier'} — Parcel ID: <span className="font-mono">{tracking.trackingId}</span></p>
                         {tracking.trackingUrl && (
-                          <a href={tracking.trackingUrl} target="_blank" rel="noreferrer" className="text-xs text-orange-600 underline hover:text-orange-800">
+                          <a href={tracking.trackingUrl} target="_blank" rel="noreferrer" className="text-xs text-mango-600 underline hover:text-mango-700">
                             Track on courier website →
                           </a>
                         )}
                       </div>
                       {tracking.trackingUrl && (
                         <a href={tracking.trackingUrl} target="_blank" rel="noreferrer"
-                          className="rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-600">
+                          className="rounded-lg bg-mango-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-mango-600">
                           Track Now
                         </a>
                       )}
@@ -202,7 +230,7 @@ export default function UserOrders() {
                     className="flex w-full items-center justify-between px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                   >
                     <span>{items.length} item{items.length !== 1 ? 's' : ''} · {order.paymentMethod}</span>
-                    <span className="text-orange-500">{isOpen ? '▲ Hide details' : '▼ View details'}</span>
+                    <span className="text-mango-600">{isOpen ? '▲ Hide details' : '▼ View details'}</span>
                   </button>
 
                   {/* ── Expanded details ── */}
@@ -278,7 +306,7 @@ export default function UserOrders() {
                         <Link
                           href={`/invoice/${order._id}`}
                           target="_blank"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50/80 px-3.5 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-100 transition"
                         >
                           📄 View / Print Invoice
                         </Link>
@@ -294,7 +322,38 @@ export default function UserOrders() {
                             {cancelling === order._id ? '⏳ Cancelling...' : '❌ Cancel Order'}
                           </button>
                         )}
+                        {canRequestReturn && (
+                          <button
+                            onClick={() => setReturnFormOrderId(returnFormOrderId === order._id ? null : order._id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100">
+                            ↩ Request return ({returnInfo.daysLeft} day{returnInfo.daysLeft === 1 ? '' : 's'} left)
+                          </button>
+                        )}
                       </div>
+
+                      {/* Return status / form — returns within 7 days of delivery */}
+                      {ret && (
+                        <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                          <p className="font-semibold text-slate-700">Return: {ret.status}</p>
+                          <p className="mt-0.5">Reason: {ret.reason} · Requested {new Date(ret.requestedAt || ret.createdAt).toLocaleString('en-BD')}</p>
+                          {ret.status === 'rejected' && ret.rejectReason && <p className="mt-0.5 text-red-600">Seller note: {ret.rejectReason}</p>}
+                          {ret.status === 'refunded' && ret.refund?.amount != null && (
+                            <p className="mt-0.5 text-green-700">Refunded ৳{Number(ret.refund.amount).toFixed(0)} via {ret.refund.method}{ret.refund.transactionRef ? ` · Ref: ${ret.refund.transactionRef}` : ''}</p>
+                          )}
+                        </div>
+                      )}
+                      {returnFormOrderId === order._id && canRequestReturn && (
+                        <ReturnRequestForm
+                          order={order}
+                          token={token}
+                          onCancel={() => setReturnFormOrderId(null)}
+                          onSubmitted={(created) => {
+                            setMyReturns((prev) => ({ ...prev, [order._id]: created }));
+                            setReturnFormOrderId(null);
+                            setMessage('✅ Return requested. The seller will review it.');
+                          }}
+                        />
+                      )}
                     </div>
                   )}
                 </article>

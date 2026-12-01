@@ -3,19 +3,44 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import SEO from '../../components/SEO';
 import { getApiBase } from '../../utils/apiBase';
+import { useStore } from '../../components/StoreProvider';
 
 const API_BASE = getApiBase();
 
 export default function InvoicePage() {
   const router = useRouter();
-  const { id } = router.query;
+  const { id, token: queryToken } = router.query;
+  const { token: userToken } = useStore();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Guest per-order access token (never displayed in the UI).
+  const [guestToken, setGuestToken] = useState('');
+
+  // Resolve the guest token: ?token= first, then the per-order
+  // sessionStorage key checkout stored (ob_order_token_<orderId>).
+  useEffect(() => {
+    if (!id) return;
+    const qt = typeof queryToken === 'string' ? queryToken : '';
+    let tok = qt;
+    if (!tok) {
+      try { tok = sessionStorage.getItem(`ob_order_token_${id}`) || ''; } catch { /* ignore */ }
+    }
+    if (qt) {
+      try { sessionStorage.setItem(`ob_order_token_${id}`, qt); } catch { /* ignore */ }
+    }
+    setGuestToken(tok);
+  }, [id, queryToken]);
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${API_BASE}/orders/track/${id}`)
+    // Phase 2: append ?token= for guests — without it the backend
+    // requireOrderAccess middleware returns 401. Signed-in owners send
+    // their JWT instead; either proof is enough.
+    const qs = guestToken ? `?token=${encodeURIComponent(guestToken)}` : '';
+    fetch(`${API_BASE}/orders/track/${id}${qs}`, {
+      headers: userToken ? { Authorization: `Bearer ${userToken}` } : {},
+    })
       .then((r) => r.json())
       .then((data) => {
         if (data.message && !data._id) throw new Error(data.message);
@@ -23,7 +48,7 @@ export default function InvoicePage() {
       })
       .catch((e) => setError(e.message || 'Order not found'))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, guestToken, userToken]);
 
   const handlePrint = () => {
     window.print();
@@ -33,7 +58,7 @@ export default function InvoicePage() {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-slate-500 font-semibold">
         <div className="text-center">
-          <div className="mx-auto h-10 w-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3" />
+          <div className="mx-auto h-10 w-10 border-4 border-brand-700 border-t-transparent rounded-full animate-spin mb-3" />
           <p className="text-sm">Generating Official Invoice...</p>
         </div>
       </div>
@@ -97,7 +122,7 @@ export default function InvoicePage() {
           <button
             type="button"
             onClick={handlePrint}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-indigo-500/25 hover:shadow-lg hover:scale-105 active:scale-95 transition"
+            className="flex items-center gap-2 rounded-xl bg-brand-700 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-brand-700/25 hover:bg-brand-800 hover:shadow-lg hover:scale-105 active:scale-95 transition"
           >
             <span>🖨️</span>
             <span>Print / Save PDF</span>
@@ -113,7 +138,7 @@ export default function InvoicePage() {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-2xl">🛍️</span>
-              <span className="text-2xl font-black tracking-tight text-indigo-600">OpenBazar</span>
+              <span className="text-2xl font-black tracking-tight text-brand-700">OpenBazar</span>
             </div>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed font-medium">
               Bangladesh-First E-Commerce Marketplace<br />
@@ -123,7 +148,7 @@ export default function InvoicePage() {
 
           <div className="text-right">
             <h2 className="text-xl font-black text-slate-900 uppercase tracking-tight">TAX INVOICE</h2>
-            <p className="text-xs font-extrabold text-indigo-600 font-mono mt-0.5">{invoiceNumber}</p>
+            <p className="text-xs font-extrabold text-mango-600 font-mono mt-0.5">{invoiceNumber}</p>
             <div className="mt-2">
               <span className={`inline-block px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider ${
                 isPaid ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
@@ -137,7 +162,7 @@ export default function InvoicePage() {
         {/* Customer & Order Metadata Grid */}
         <div className="grid sm:grid-cols-2 gap-4 bg-slate-50/80 p-5 rounded-2xl border border-slate-100 mb-6">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-indigo-600 mb-1.5">BILLED & SHIPPED TO</p>
+            <p className="text-[10px] font-black uppercase tracking-wider text-brand-700 mb-1.5">BILLED & SHIPPED TO</p>
             <h4 className="text-sm font-black text-slate-900">{customerName}</h4>
             <p className="text-xs text-slate-600 font-semibold mt-1">📞 {customerPhone}</p>
             {customerEmail !== 'N/A' && <p className="text-xs text-slate-500 mt-0.5">✉️ {customerEmail}</p>}
@@ -148,7 +173,7 @@ export default function InvoicePage() {
           </div>
 
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-indigo-600 mb-1.5">ORDER PARTICULARS</p>
+            <p className="text-[10px] font-black uppercase tracking-wider text-brand-700 mb-1.5">ORDER PARTICULARS</p>
             <div className="space-y-1 text-xs text-slate-600">
               <div className="flex justify-between">
                 <span>Order Reference:</span>
@@ -160,7 +185,7 @@ export default function InvoicePage() {
               </div>
               <div className="flex justify-between">
                 <span>Payment Method:</span>
-                <span className="font-bold text-indigo-600">{paymentMethod}</span>
+                <span className="font-bold text-brand-700">{paymentMethod}</span>
               </div>
               <div className="flex justify-between">
                 <span>Fulfillment Status:</span>
@@ -207,7 +232,7 @@ export default function InvoicePage() {
                     <td className="p-3 text-center text-slate-400 font-bold">{idx + 1}</td>
                     <td className="p-3">
                       <div className="font-extrabold text-slate-900">{name}</div>
-                      {specs && <div className="text-[11px] font-semibold text-indigo-600 mt-0.5">{specs}</div>}
+                      {specs && <div className="text-[11px] font-semibold text-brand-700 mt-0.5">{specs}</div>}
                     </td>
                     <td className="p-3 text-right font-bold text-slate-700">৳{price.toFixed(2)}</td>
                     <td className="p-3 text-center font-black text-slate-900">{qty}</td>
@@ -247,7 +272,7 @@ export default function InvoicePage() {
             </div>
             <div className="flex justify-between text-sm font-black text-slate-900 border-t-2 border-slate-200 pt-2">
               <span>Grand Total</span>
-              <span className="text-indigo-600 text-base">৳{total.toFixed(2)}</span>
+              <span className="text-mango-600 text-base">৳{total.toFixed(2)}</span>
             </div>
           </div>
         </div>

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import MarketplaceLayout from '../../components/MarketplaceLayout';
+import Link from 'next/link';
+import { FraudBadge, FraudCheckDetail } from '../../components/FraudBadge';
 import { resolveImageSrc } from '../../utils/resolveImageSrc';
 import VerifiedBadge from '../../components/VerifiedBadge';
 import { useStore } from '../../components/StoreProvider';
@@ -13,6 +15,12 @@ export default function AdminDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [returns, setReturns] = useState([]);
+  const [payouts, setPayouts] = useState([]);
+  const [payoutBalances, setPayoutBalances] = useState([]);
+  const [commissionRate, setCommissionRate] = useState(0);
+  const [payoutForm, setPayoutForm] = useState({ sellerId: '', orderIds: [], method: 'bKash', transactionRef: '', notes: '' });
+  const [paidRef, setPaidRef] = useState({});
   const [users, setUsers] = useState([]);
   const [sellerApplications, setSellerApplications] = useState([]);
   const [badgeRequests, setBadgeRequests] = useState([]);
@@ -44,6 +52,7 @@ export default function AdminDashboard() {
     expiresAt: '',
     isActive: true,
     isFeatured: false,
+    collectible: false,
     featuredTitle: 'VIP Promo Code',
     featuredSubtitle: 'Use promo code below at checkout to unlock instant discounts.'
   });
@@ -94,6 +103,7 @@ export default function AdminDashboard() {
       expiresAt: '',
       isActive: true,
       isFeatured: false,
+      collectible: false,
       featuredTitle: 'VIP Promo Code',
       featuredSubtitle: 'Use promo code below at checkout to unlock instant discounts.'
     });
@@ -138,7 +148,7 @@ export default function AdminDashboard() {
         }
       };
 
-      const [dashRes, productRes, orderRes, userRes, sellerAppRes, badgeReqRes, feeRes, flashSaleRes, couponRes, flashAppsRes] = await Promise.all([
+      const [dashRes, productRes, orderRes, userRes, sellerAppRes, badgeReqRes, feeRes, flashSaleRes, couponRes, flashAppsRes, returnsRes, payoutsRes] = await Promise.all([
         fetchJson(`${API_BASE}/dashboard/admin`, { headers: { Authorization: `Bearer ${token}` } }),
         fetchJson(`${API_BASE}/products/admin/all`, { headers: { Authorization: `Bearer ${token}` } }),
         fetchJson(`${API_BASE}/orders/admin/all`, { headers: { Authorization: `Bearer ${token}` } }),
@@ -148,7 +158,9 @@ export default function AdminDashboard() {
         fetchJson(`${API_BASE}/auth/admin/seller-verification-fee`, { headers: { Authorization: `Bearer ${token}` } }),
         fetchJson(`${API_BASE}/dashboard/flash-sale`),
         fetchJson(`${API_BASE}/coupons/admin/all`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetchJson(`${API_BASE}/flash-sale/admin/all`, { headers: { Authorization: `Bearer ${token}` } })
+        fetchJson(`${API_BASE}/flash-sale/admin/all`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetchJson(`${API_BASE}/returns/admin/all`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetchJson(`${API_BASE}/payouts/admin/all`, { headers: { Authorization: `Bearer ${token}` } })
       ]);
 
       const failedSections = [];
@@ -162,8 +174,10 @@ export default function AdminDashboard() {
       if (!feeRes.ok) failedSections.push('verification fee');
       if (!flashSaleRes.ok) failedSections.push('flash sale');
       if (!couponRes.ok) failedSections.push('coupons');
+      if (!returnsRes.ok) failedSections.push('returns');
+      if (!payoutsRes.ok) failedSections.push('payouts');
 
-      const anyAuthError = [dashRes, productRes, orderRes, userRes, sellerAppRes, badgeReqRes, feeRes, couponRes, flashAppsRes]
+      const anyAuthError = [dashRes, productRes, orderRes, userRes, sellerAppRes, badgeReqRes, feeRes, couponRes, flashAppsRes, payoutsRes]
         .some((r) => r && !r.ok && (r.status === 401 || r.status === 403));
 
       setDashboard(dashRes.data || {
@@ -188,6 +202,10 @@ export default function AdminDashboard() {
       }
       setCoupons(Array.isArray(couponRes.data) ? couponRes.data : []);
       setFlashSaleApps(Array.isArray(flashAppsRes.data?.applications) ? flashAppsRes.data.applications : []);
+      setReturns(normalizeList(returnsRes.data, 'returns'));
+      setPayouts(Array.isArray(payoutsRes.data?.payouts) ? payoutsRes.data.payouts : []);
+      setPayoutBalances(Array.isArray(payoutsRes.data?.pendingBalances) ? payoutsRes.data.pendingBalances : []);
+      if (payoutsRes.data?.commissionRate !== undefined) setCommissionRate(Number(payoutsRes.data.commissionRate || 0));
 
       if (anyAuthError) {
         setMessage('You are not authorized to view admin data. Please login with an admin account.');
@@ -276,6 +294,9 @@ export default function AdminDashboard() {
         isActive: Boolean(p.isActive),
         isOutOfStock: Boolean(p.isOutOfStock || (p.stock !== undefined && p.stock <= 0)),
         stock: p.isOutOfStock ? 0 : (p.stock ?? 9999),
+        isChoice: Boolean(p.isChoice),
+        choiceFastDelivery: Boolean(p.choiceFastDelivery),
+        flashSalePerUserLimit: p.flashSalePerUserLimit ?? null,
       }));
 
       const res = await fetch(`${API_BASE}/products/admin/bulk-update`, {
@@ -297,6 +318,23 @@ export default function AdminDashboard() {
       setMessage(err.message || 'Failed to save product changes');
     } finally {
       setSavingAllProducts(false);
+    }
+  };
+
+  const adminReturnAction = async (returnId, action, body = {}) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/returns/${returnId}/${action}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Action failed');
+      setReturns((prev) => prev.map((r) => (r._id === returnId ? data.return : r)));
+      setMessage(data.message || `Return ${action}d`);
+    } catch (err) {
+      setMessage(err.message || 'Failed to update return');
     }
   };
 
@@ -374,6 +412,94 @@ export default function AdminDashboard() {
       fetchData();
     } catch (err) {
       setMessage(err.message || 'Failed to update verification fee');
+    }
+  };
+
+  const togglePayoutOrder = (orderId) => {
+    setPayoutForm((f) => ({
+      ...f,
+      orderIds: f.orderIds.includes(orderId)
+        ? f.orderIds.filter((id) => id !== orderId)
+        : [...f.orderIds, orderId]
+    }));
+  };
+
+  const createPayout = async (e) => {
+    if (e) e.preventDefault();
+    if (!token) return;
+    if (!payoutForm.sellerId || !payoutForm.orderIds.length) {
+      setMessage('Choose a seller and at least one eligible order to cover.');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/payouts/admin`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          seller: payoutForm.sellerId,
+          orderIds: payoutForm.orderIds,
+          method: payoutForm.method,
+          transactionRef: payoutForm.transactionRef,
+          notes: payoutForm.notes
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to record payout');
+      setMessage(data.message || 'Payout recorded');
+      setPayoutForm({ sellerId: '', orderIds: [], method: 'bKash', transactionRef: '', notes: '' });
+      fetchData();
+    } catch (err) {
+      setMessage(err.message || 'Failed to record payout');
+    }
+  };
+
+  const markPayoutPaid = async (payoutId) => {
+    if (!token) return;
+    const transactionRef = String(paidRef[payoutId] || '').trim();
+    if (!transactionRef) {
+      setMessage('Enter the transaction reference for this payout first.');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/payouts/${payoutId}/paid`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ transactionRef })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to mark payout paid');
+      setPayouts((prev) => prev.map((p) => (p._id === payoutId ? data.payout : p)));
+      setMessage(data.message || 'Payout marked as paid');
+      fetchData();
+    } catch (err) {
+      setMessage(err.message || 'Failed to mark payout paid');
+    }
+  };
+
+  const updateCommissionRate = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/payouts/admin/commission`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ commissionRate: Number(commissionRate || 0) })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to update commission rate');
+      setCommissionRate(Number(data.commissionRate || 0));
+      setMessage('Commission rate updated');
+      fetchData();
+    } catch (err) {
+      setMessage(err.message || 'Failed to update commission rate');
     }
   };
 
@@ -479,6 +605,7 @@ export default function AdminDashboard() {
       expiresAt: couponForm.expiresAt || undefined,
       isActive: Boolean(couponForm.isActive),
       isFeatured: Boolean(couponForm.isFeatured),
+      collectible: Boolean(couponForm.collectible),
       featuredTitle: couponForm.featuredTitle || 'VIP Promo Code',
       featuredSubtitle: couponForm.featuredSubtitle || 'Use promo code below at checkout to unlock instant discounts.'
     };
@@ -525,6 +652,7 @@ export default function AdminDashboard() {
       expiresAt: toDateTimeLocal(coupon.expiresAt),
       isActive: Boolean(coupon.isActive),
       isFeatured: Boolean(coupon.isFeatured),
+      collectible: Boolean(coupon.collectible),
       featuredTitle: coupon.featuredTitle || 'VIP Promo Code',
       featuredSubtitle: coupon.featuredSubtitle || 'Use promo code below at checkout to unlock instant discounts.'
     });
@@ -631,13 +759,18 @@ export default function AdminDashboard() {
     }
   };
 
+  const selectedPayoutBalance = payoutBalances.find((b) => String(b.seller._id) === String(payoutForm.sellerId));
+
   return (
     <MarketplaceLayout>
       <main className="max-w-6xl mx-auto p-4 space-y-6">
       <h1 className="text-2xl font-bold">Admin Dashboard</h1>
+      <Link href="/admin/fraud-check" className="inline-flex items-center gap-2 rounded-xl bg-[#14532D] px-4 py-2 text-sm font-bold text-white hover:opacity-90">
+        🔍 Fraud Check Tool — look up a buyer phone number
+      </Link>
 
       {message && (
-        <p className="rounded border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+        <p className="rounded border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-700">
           {message}
         </p>
       )}
@@ -677,7 +810,7 @@ export default function AdminDashboard() {
                       <div key={v.day} className="group relative flex-1">
                         <div 
                           style={{ height: `${height}%` }}
-                          className="w-full rounded-t bg-orange-400 transition-all group-hover:bg-orange-600"
+                          className="w-full rounded-t bg-mango-500 transition-all group-hover:bg-mango-600"
                         ></div>
                         {/* Tooltip */}
                         <div className="absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-[10px] text-white group-hover:block whitespace-nowrap z-10">
@@ -705,7 +838,7 @@ export default function AdminDashboard() {
                       <div key={hour} className="group relative flex-1">
                         <div 
                           style={{ height: `${height}%` }}
-                          className="w-full rounded-t bg-blue-400 transition-all group-hover:bg-blue-600"
+                          className="w-full rounded-t bg-brand-500 transition-all group-hover:bg-brand-700"
                         ></div>
                         <div className="absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-[10px] text-white group-hover:block whitespace-nowrap z-10">
                           {hour}:00 - {count} visits
@@ -751,7 +884,7 @@ export default function AdminDashboard() {
                   type="button"
                   disabled={savingAllProducts}
                   onClick={saveAllProducts}
-                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-extrabold text-white shadow-md hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 transition-all cursor-pointer"
+                  className="flex items-center gap-2 rounded-xl bg-brand-700 px-5 py-2 text-sm font-extrabold text-white shadow-md disabled:opacity-50 transition-all cursor-pointer"
                 >
                   {savingAllProducts ? '💾 Saving All...' : '💾 Save All Changes'}
                 </button>
@@ -772,6 +905,7 @@ export default function AdminDashboard() {
                   <th className="py-2.5 px-3 text-center">Out of Stock</th>
                   <th className="py-2.5 px-3 text-center">Approved</th>
                   <th className="py-2.5 px-3 text-center">Active</th>
+                  <th className="py-2.5 px-3 text-center" title="OpenBazar Choice — curated collection. Fast delivery (1-3 days) only where the second box is ticked.">Choice</th>
                   <th className="py-2.5 px-3 text-center">Action</th>
                 </tr>
               </thead>
@@ -871,7 +1005,7 @@ export default function AdminDashboard() {
                       <td className="py-3 px-3 text-center">
                         <input
                           type="checkbox"
-                          className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          className="w-4 h-4 rounded text-brand-700 focus:ring-brand-500 cursor-pointer"
                           checked={Boolean(p.isApproved)}
                           onChange={(e) => onProductFieldChange(p._id, 'isApproved', e.target.checked)}
                         />
@@ -883,6 +1017,32 @@ export default function AdminDashboard() {
                           checked={Boolean(p.isActive)}
                           onChange={(e) => onProductFieldChange(p._id, 'isActive', e.target.checked)}
                         />
+                      </td>
+                      {/* Phase 4 — OpenBazar Choice. Fast delivery is a
+                          separate promise: 1-3 days ONLY where ticked. */}
+                      <td className="py-3 px-3 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <label className="inline-flex items-center gap-1 cursor-pointer" title="Mark as OpenBazar Choice">
+                            <input
+                              type="checkbox"
+                              className="w-4 h-4 rounded text-brand-700 focus:ring-brand-500 cursor-pointer"
+                              checked={Boolean(p.isChoice)}
+                              onChange={(e) => onProductFieldChange(p._id, 'isChoice', e.target.checked)}
+                            />
+                            <span className="text-[11px] font-bold text-brand-700">Choice</span>
+                          </label>
+                          {Boolean(p.isChoice) && (
+                            <label className="inline-flex items-center gap-1 cursor-pointer" title="Promise 1-3 day delivery for this Choice product only">
+                              <input
+                                type="checkbox"
+                                className="w-3.5 h-3.5 rounded text-mango-500 focus:ring-mango-500 cursor-pointer"
+                                checked={Boolean(p.choiceFastDelivery)}
+                                onChange={(e) => onProductFieldChange(p._id, 'choiceFastDelivery', e.target.checked)}
+                              />
+                              <span className="text-[10px] font-semibold text-mango-600">1–3 day delivery</span>
+                            </label>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-3 text-center">
                         <div className="flex gap-2 justify-center">
@@ -899,6 +1059,9 @@ export default function AdminDashboard() {
                               isActive: p.isActive,
                               isOutOfStock: isOut,
                               stock: isOut ? 0 : (p.stock ?? 9999),
+                              isChoice: Boolean(p.isChoice),
+                              choiceFastDelivery: Boolean(p.choiceFastDelivery),
+                              flashSalePerUserLimit: p.flashSalePerUserLimit ?? null,
                             })}
                           >
                             Save
@@ -936,6 +1099,199 @@ export default function AdminDashboard() {
                     }
                     onMsg={setMessage}
                   />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* ─── Returns & Refunds ─── */}
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold">Returns &amp; Refunds ({returns.length})</h2>
+                <p className="text-xs text-slate-500">Buyers can request a return within 7 days of delivery. Refunds are recorded by admin only, with method + amount + transaction reference — never auto-marked paid.</p>
+              </div>
+              <button className="rounded border px-3 py-1 text-xs" onClick={fetchData}>Refresh</button>
+            </div>
+            {!returns.length ? (
+              <p className="mt-3 text-sm text-gray-500">No return requests yet.</p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {returns.map((ret) => (
+                  <AdminReturnRow key={ret._id} ret={ret} onAction={adminReturnAction} />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* ─── Seller Payouts ─── */}
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold">Seller Payouts ({payouts.length})</h2>
+                <p className="text-xs text-slate-500">Payouts are records only — pay the seller outside the system (bKash / bank transfer), then record it here with the transaction reference. No money moves through OpenBazar. Amounts are computed from each seller&apos;s own delivered + paid order items minus commission, never typed in by hand.</p>
+              </div>
+              <button className="rounded border px-3 py-1 text-xs" onClick={fetchData}>Refresh</button>
+            </div>
+
+            {/* Commission rate */}
+            <div className="mt-4 rounded-xl border border-[#14532D]/20 bg-[#FFFBF2] p-4">
+              <h3 className="text-sm font-bold text-[#14532D]">Commission rate</h3>
+              <p className="mt-1 text-xs text-slate-500">Default 0% until set — sellers keep the full gross on their orders while the rate is 0%. The same rate is used for the per-order split sellers see and for payout computation.</p>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <input
+                  className="w-32 rounded border border-slate-200 px-3 py-2 text-sm"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={commissionRate}
+                  onChange={(e) => setCommissionRate(e.target.value)}
+                />
+                <span className="text-sm text-slate-600">%</span>
+                <button className="rounded bg-[#14532D] px-4 py-2 text-sm font-bold text-white hover:opacity-90" onClick={updateCommissionRate}>
+                  Save rate
+                </button>
+                <span className="text-xs text-slate-500">Current rate: {Number(commissionRate || 0)}%</span>
+              </div>
+            </div>
+
+            {/* Pending balances */}
+            <h3 className="mt-5 text-sm font-bold">Pending balances</h3>
+            {!payoutBalances.length ? (
+              <p className="mt-2 text-sm text-gray-500">No seller has delivered + paid earnings yet.</p>
+            ) : (
+              <div className="mt-2 space-y-2">
+                {payoutBalances.map((b) => (
+                  <div key={b.seller._id} className="rounded-xl border border-slate-200 p-3 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold">{b.seller.storeName || b.seller.name} <span className="font-normal text-slate-500">({b.seller.email})</span></p>
+                      <p className="font-black text-[#14532D]">Pending ৳{Number(b.pendingBalance).toFixed(2)}</p>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Gross ৳{Number(b.grossEarnings).toFixed(2)} · Commission ৳{Number(b.commissionTotal).toFixed(2)} · Net ৳{Number(b.netEarnings).toFixed(2)} · Already paid out ৳{Number(b.paidOut).toFixed(2)} · {(b.eligibleOrders || []).length} eligible order(s)
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Record a payout */}
+            <h3 className="mt-5 text-sm font-bold">Record a payout</h3>
+            <form onSubmit={createPayout} className="mt-2 space-y-3 rounded-xl border border-slate-200 p-3">
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">Seller</label>
+                  <select
+                    className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+                    value={payoutForm.sellerId}
+                    onChange={(e) => setPayoutForm((f) => ({ ...f, sellerId: e.target.value, orderIds: [] }))}
+                  >
+                    <option value="">— Choose a seller —</option>
+                    {payoutBalances.map((b) => (
+                      <option key={b.seller._id} value={b.seller._id}>
+                        {b.seller.storeName || b.seller.name} ({b.seller.email}) — pending ৳{Number(b.pendingBalance).toFixed(2)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">Method</label>
+                  <select
+                    className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+                    value={payoutForm.method}
+                    onChange={(e) => setPayoutForm((f) => ({ ...f, method: e.target.value }))}
+                  >
+                    <option value="bKash">bKash</option>
+                    <option value="bank">Bank transfer</option>
+                  </select>
+                </div>
+              </div>
+
+              {payoutForm.sellerId && (
+                <div>
+                  <p className="mb-1 text-xs font-bold text-slate-600">
+                    Eligible orders for this seller
+                    {selectedPayoutBalance ? ` — pending ৳${Number(selectedPayoutBalance.pendingBalance).toFixed(2)}` : ''}
+                  </p>
+                  {!(selectedPayoutBalance?.eligibleOrders || []).length ? (
+                    <p className="text-xs text-slate-500">No eligible (delivered + paid) orders for this seller.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {selectedPayoutBalance.eligibleOrders.map((o) => (
+                        <label key={o._id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-100 px-3 py-2 text-xs hover:bg-slate-50">
+                          <input
+                            type="checkbox"
+                            checked={payoutForm.orderIds.includes(String(o._id))}
+                            onChange={() => togglePayoutOrder(String(o._id))}
+                          />
+                          <span>#{String(o._id).slice(-8).toUpperCase()} · {new Date(o.createdAt).toLocaleDateString()} · {o.status} · Gross ৳{Number(o.gross).toFixed(2)} · Net ৳{Number(o.net).toFixed(2)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <input
+                  className="rounded border border-slate-200 px-3 py-2 text-sm"
+                  placeholder="Transaction reference (bKash TrxID / bank ref)"
+                  value={payoutForm.transactionRef}
+                  onChange={(e) => setPayoutForm((f) => ({ ...f, transactionRef: e.target.value }))}
+                />
+                <input
+                  className="rounded border border-slate-200 px-3 py-2 text-sm"
+                  placeholder="Notes (optional)"
+                  value={payoutForm.notes}
+                  onChange={(e) => setPayoutForm((f) => ({ ...f, notes: e.target.value }))}
+                />
+              </div>
+              <button type="submit" className="rounded bg-[#EA580C] px-4 py-2 text-sm font-bold text-white hover:opacity-90">
+                Record payout
+              </button>
+              <p className="text-[11px] text-slate-500">Amounts are computed server-side from the selected orders. Record the payout only after you have actually paid the seller.</p>
+            </form>
+
+            {/* Payout history */}
+            <h3 className="mt-5 text-sm font-bold">Payout history</h3>
+            {!payouts.length ? (
+              <p className="mt-2 text-sm text-gray-500">No payouts recorded yet.</p>
+            ) : (
+              <div className="mt-2 space-y-2">
+                {payouts.map((p) => (
+                  <div key={p._id} className="rounded-xl border border-slate-200 p-3 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold">
+                          {p.seller?.sellerApplication?.storeName || p.seller?.name || 'Seller'} — ৳{Number(p.netAmount).toFixed(2)} net
+                          <span className="font-normal text-slate-500"> (gross ৳{Number(p.grossAmount).toFixed(2)} − commission ৳{Number(p.commissionAmount).toFixed(2)} at {Number(p.commissionRate ?? 0)}%)</span>
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {p.method} {p.transactionRef ? `· Ref: ${p.transactionRef}` : '· No transaction reference yet'} · {(p.orders || []).length} order(s) · Recorded {new Date(p.requestedAt || p.createdAt).toLocaleDateString()}
+                          {p.paidAt ? ` · Paid ${new Date(p.paidAt).toLocaleDateString()}` : ''}
+                          {p.createdBy ? ` · By ${p.createdBy.name || ''}` : ''}
+                        </p>
+                        {p.notes && <p className="mt-1 text-xs text-slate-500">{p.notes}</p>}
+                      </div>
+                      <span className={`rounded-full px-3 py-0.5 text-xs font-black uppercase ${p.status === 'paid' ? 'bg-green-100 text-green-700' : p.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                        {p.status}
+                      </span>
+                    </div>
+                    {p.status === 'pending' && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <input
+                          className="w-64 rounded border border-slate-200 px-3 py-1.5 text-xs"
+                          placeholder="Transaction reference to mark paid"
+                          value={paidRef[p._id] || ''}
+                          onChange={(e) => setPaidRef((r) => ({ ...r, [p._id]: e.target.value }))}
+                        />
+                        <button className="rounded bg-[#14532D] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90" onClick={() => markPayoutPaid(p._id)}>
+                          Mark paid
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
@@ -1065,6 +1421,18 @@ export default function AdminDashboard() {
                 ⭐ Feature as Homepage VIP Promo Code Banner
               </label>
 
+            {/* Phase 4 — collectible vouchers appear in the Voucher Centre
+                so buyers can save them to My Vouchers. */}
+            <label className="inline-flex items-center gap-2 text-sm font-bold text-brand-700 cursor-pointer">
+              <input
+                type="checkbox"
+                className="w-4 h-4 rounded text-brand-700 focus:ring-brand-500"
+                checked={Boolean(couponForm.collectible)}
+                onChange={(e) => onCouponFormChange('collectible', e.target.checked)}
+              />
+              🎟️ Collectible — show in the Voucher Centre so buyers can collect it
+            </label>
+
               {couponForm.isFeatured && (
                 <div className="grid gap-3 sm:grid-cols-2 pt-1">
                   <div>
@@ -1180,16 +1548,16 @@ export default function AdminDashboard() {
           <section className="rounded-lg border border-gray-200 bg-white p-4">
             <h2 className="text-lg font-semibold mb-3">Flash Sale Manager</h2>
             <div className="grid gap-3 text-sm md:grid-cols-3">
-              <div className="rounded border border-orange-200 bg-orange-50 p-3">
-                <p className="text-xs uppercase text-orange-600">Live status</p>
+              <div className="rounded border border-mango-100 bg-mango-50 p-3">
+                <p className="text-xs uppercase text-mango-600">Live status</p>
                 <p className="mt-1 font-semibold">{flashSale?.status === 'active' ? 'Active' : 'Inactive'}</p>
               </div>
-              <div className="rounded border border-orange-200 bg-orange-50 p-3">
-                <p className="text-xs uppercase text-orange-600">Active sale products</p>
+              <div className="rounded border border-mango-100 bg-mango-50 p-3">
+                <p className="text-xs uppercase text-mango-600">Active sale products</p>
                 <p className="mt-1 font-semibold">{flashSale?.count || 0}</p>
               </div>
-              <div className="rounded border border-orange-200 bg-orange-50 p-3">
-                <p className="text-xs uppercase text-orange-600">Next sale ends</p>
+              <div className="rounded border border-mango-100 bg-mango-50 p-3">
+                <p className="text-xs uppercase text-mango-600">Next sale ends</p>
                 <p className="mt-1 font-semibold">{flashSale?.nextEndsAt ? new Date(flashSale.nextEndsAt).toLocaleString() : 'No active sale'}</p>
               </div>
             </div>
@@ -1219,7 +1587,7 @@ export default function AdminDashboard() {
           </section>
 
           {/* ─── Flash Sale Applications from Sellers ─── */}
-          <section className="rounded-lg border border-orange-200 bg-white p-4 space-y-4">
+          <section className="rounded-lg border border-mango-100 bg-white p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">⚡ Flash Sale Applications</h2>
@@ -1229,7 +1597,7 @@ export default function AdminDashboard() {
                 {['all', 'pending', 'approved', 'rejected'].map((f) => (
                   <button key={f} onClick={() => setFlashAppFilter(f)}
                     className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
-                      flashAppFilter === f ? 'bg-orange-500 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
+                      flashAppFilter === f ? 'bg-mango-500 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}>
                     {f}
                   </button>
@@ -1579,10 +1947,11 @@ function StatCard({ label, value }) {
 
 const ALL_STATUSES = ['pending', 'paid', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'];
 const STATUS_COLORS = {
-  pending: 'bg-yellow-100 text-yellow-700', paid: 'bg-blue-100 text-blue-700',
-  confirmed: 'bg-indigo-100 text-indigo-700', processing: 'bg-purple-100 text-purple-700',
+  pending: 'bg-yellow-100 text-yellow-700', paid: 'bg-brand-100 text-brand-700',
+  confirmed: 'bg-mango-100 text-mango-700', processing: 'bg-purple-100 text-purple-700',
   shipped: 'bg-cyan-100 text-cyan-700', delivered: 'bg-green-100 text-green-700',
-  cancelled: 'bg-red-100 text-red-700'
+  cancelled: 'bg-red-100 text-red-700',
+  returned: 'bg-orange-100 text-orange-700'
 };
 
 function AdminOrderRow({ order: o, token, apiBase, onUpdate, onMsg }) {
@@ -1635,7 +2004,8 @@ function AdminOrderRow({ order: o, token, apiBase, onUpdate, onMsg }) {
           <span className="ml-2 text-xs text-gray-400">{new Date(o.createdAt).toLocaleDateString()}</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-bold text-orange-600">৳{Number(o.total || 0).toFixed(0)}</span>
+          <span className="font-bold text-mango-600">৳{Number(o.total || 0).toFixed(0)}</span>
+          <FraudBadge fraudCheck={o.fraudCheck} />
           <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${STATUS_COLORS[o.status] || 'bg-gray-100'}`}>{o.status}</span>
           <span className="text-gray-400">{open ? '▲' : '▼'}</span>
         </div>
@@ -1654,26 +2024,35 @@ function AdminOrderRow({ order: o, token, apiBase, onUpdate, onMsg }) {
           </ul>
           <p className="text-xs text-gray-500">📍 {o.shippingAddress?.fullAddress || 'No address'} · 💳 {o.paymentMethod}</p>
 
+          {/* Fraud check (admin only — never shown to buyers) */}
+          <FraudCheckDetail
+            fraudCheck={o.fraudCheck}
+            orderId={o._id}
+            token={token}
+            apiBase={apiBase}
+            onUpdated={(fc) => onUpdate({ fraudCheck: fc })}
+          />
+
           {/* Status update */}
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-            <p className="mb-2 text-xs font-bold text-indigo-700">Update Status</p>
+          <div className="rounded-xl border border-brand-200 bg-brand-50 p-3">
+            <p className="mb-2 text-xs font-bold text-brand-700">Update Status</p>
             <div className="flex flex-wrap gap-2">
-              <select className="rounded border border-indigo-200 bg-white px-2 py-1.5 text-sm"
+              <select className="rounded border border-brand-200 bg-white px-2 py-1.5 text-sm"
                 value={status} onChange={(e) => setStatus(e.target.value)}>
                 {ALL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
-              <input className="flex-1 rounded border border-indigo-200 bg-white px-2 py-1.5 text-sm"
+              <input className="flex-1 rounded border border-brand-200 bg-white px-2 py-1.5 text-sm"
                 placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
               <button onClick={updateStatus} disabled={saving || status === o.status}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                className="rounded-lg bg-brand-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-brand-800 disabled:opacity-50">
                 {saving ? '...' : 'Update'}
               </button>
             </div>
           </div>
 
           {/* Tracking */}
-          <div className="rounded-xl border border-orange-200 bg-orange-50 p-3">
-            <p className="mb-2 text-xs font-bold text-orange-700">Courier Tracking</p>
+          <div className="rounded-xl border border-mango-100 bg-mango-50 p-3">
+            <p className="mb-2 text-xs font-bold text-mango-700">Courier Tracking</p>
             <div className="grid gap-2 sm:grid-cols-3">
               <input className="rounded border bg-white px-2 py-1.5 text-xs" placeholder="Service (e.g. Pathao)"
                 value={tracking.courierService} onChange={(e) => setTracking((t) => ({ ...t, courierService: e.target.value }))} />
@@ -1683,7 +2062,7 @@ function AdminOrderRow({ order: o, token, apiBase, onUpdate, onMsg }) {
                 value={tracking.trackingUrl} onChange={(e) => setTracking((t) => ({ ...t, trackingUrl: e.target.value }))} />
             </div>
             <button onClick={saveTracking} disabled={savingTracking}
-              className="mt-2 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-600 disabled:opacity-50">
+              className="mt-2 rounded-lg bg-mango-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-mango-600 disabled:opacity-50">
               {savingTracking ? '...' : 'Save Tracking'}
             </button>
           </div>
@@ -1694,12 +2073,98 @@ function AdminOrderRow({ order: o, token, apiBase, onUpdate, onMsg }) {
               href={`/invoice/${o._id}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-100 transition"
             >
               <span>📄</span>
               <span>View / Print Invoice</span>
             </a>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminReturnRow({ ret, onAction }) {
+  const orderId = typeof ret.order === 'object' ? ret.order?._id : ret.order;
+  const itemsTotal = (ret.items || []).reduce((sum, i) => sum + Number(i.price || 0) * Number(i.qty || 1), 0);
+  const [rejectReason, setRejectReason] = useState('');
+  const [showReject, setShowReject] = useState(false);
+  const [showRefund, setShowRefund] = useState(false);
+  const [refundForm, setRefundForm] = useState({ method: 'bKash', amount: itemsTotal.toFixed(2), transactionRef: '' });
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action, body) => {
+    setBusy(true);
+    await onAction(ret._id, action, body);
+    setBusy(false);
+  };
+
+  const statusColor = {
+    requested: 'bg-yellow-100 text-yellow-800',
+    approved: 'bg-brand-100 text-brand-700',
+    rejected: 'bg-red-100 text-red-700',
+    received: 'bg-cyan-100 text-cyan-700',
+    refunded: 'bg-green-100 text-green-700'
+  }[ret.status] || 'bg-slate-100 text-slate-600';
+
+  return (
+    <div className="rounded-xl border border-gray-200 p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">
+          Order <span className="font-mono text-xs text-brand-700">#{String(orderId || '').slice(-8).toUpperCase()}</span>
+          {' · '}{ret.guestContact?.name || ret.buyer?.name || 'Buyer'}
+          <span className="ml-2 text-xs font-normal text-slate-500">{ret.guestContact?.phone || ''}</span>
+        </p>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${statusColor}`}>{ret.status}</span>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">
+        Reason: <strong>{ret.reason}</strong>{ret.condition ? ` · Condition: ${ret.condition}` : ''}
+        {' · '}Requested {new Date(ret.requestedAt || ret.createdAt).toLocaleString()}
+      </p>
+      <ul className="mt-2 space-y-1 rounded-lg bg-slate-50 p-3 text-xs">
+        {(ret.items || []).map((item, i) => (
+          <li key={i} className="flex justify-between">
+            <span>{item.name || item.product?.name || 'Product'} × {item.qty}</span>
+            <span className="font-bold">৳{(Number(item.price || 0) * Number(item.qty || 1)).toFixed(0)}</span>
+          </li>
+        ))}
+        <li className="flex justify-between border-t border-slate-200 pt-1 font-bold">
+          <span>Returned items total</span><span>৳{itemsTotal.toFixed(2)}</span>
+        </li>
+      </ul>
+      {ret.status === 'rejected' && ret.rejectReason && (
+        <p className="mt-1 text-xs text-red-600">Rejected: {ret.rejectReason}</p>
+      )}
+      {ret.status === 'refunded' && ret.refund?.amount != null && (
+        <p className="mt-1 text-xs text-green-700">Refunded ৳{Number(ret.refund.amount).toFixed(2)} via {ret.refund.method} · Ref: {ret.refund.transactionRef || '—'}</p>
+      )}
+      {ret.status === 'requested' && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button disabled={busy} onClick={() => run('approve')} className="rounded-lg bg-[#14532D] px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50">✅ Approve</button>
+          <button disabled={busy} onClick={() => setShowReject((v) => !v)} className="rounded-lg border border-red-300 px-4 py-2 text-xs font-bold text-red-600 hover:bg-red-50">❌ Reject</button>
+        </div>
+      )}
+      {ret.status === 'requested' && showReject && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <input className="flex-1 rounded border border-slate-300 px-3 py-2 text-xs" placeholder="Reject reason (required)" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+          <button disabled={busy || !rejectReason.trim()} onClick={() => run('reject', { rejectReason: rejectReason.trim() })} className="rounded-lg bg-red-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm reject</button>
+        </div>
+      )}
+      {ret.status === 'approved' && (
+        <div className="mt-3">
+          <button disabled={busy} onClick={() => setShowRefund((v) => !v)} className="rounded-lg bg-mango-500 px-4 py-2 text-xs font-bold text-white hover:bg-mango-600 disabled:opacity-50">💸 Record refund</button>
+          {showRefund && (
+            <div className="mt-2 grid gap-2 rounded-xl border border-mango-100 bg-mango-50 p-3 sm:grid-cols-3">
+              <select className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs" value={refundForm.method} onChange={(e) => setRefundForm((f) => ({ ...f, method: e.target.value }))}>
+                {['bKash', 'Nagad', 'bank', 'gateway'].map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+              <input className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs" type="number" min="0" step="0.01" title="Must equal the returned items total" value={refundForm.amount} onChange={(e) => setRefundForm((f) => ({ ...f, amount: e.target.value }))} />
+              <input className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs" placeholder="Transaction ref (required)" value={refundForm.transactionRef} onChange={(e) => setRefundForm((f) => ({ ...f, transactionRef: e.target.value }))} />
+              <p className="text-[11px] text-slate-500 sm:col-span-3">Amount must equal the returned items total (৳{itemsTotal.toFixed(2)}). For gateway-paid orders, refund in the gateway dashboard / SSLCommerz refund API first, then record the reference here.</p>
+              <button disabled={busy || !refundForm.transactionRef.trim()} onClick={() => run('refund', { method: refundForm.method, amount: Number(refundForm.amount), transactionRef: refundForm.transactionRef.trim() })} className="rounded-lg bg-[#14532D] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50 sm:col-span-3">Save refund record</button>
+            </div>
+          )}
         </div>
       )}
     </div>

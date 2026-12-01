@@ -28,14 +28,14 @@ function AuthInput({ type = 'text', placeholder, value, onChange, required, auto
         width: '100%',
         height: 46,
         padding: '0 14px',
-        border: `1.5px solid ${focused ? '#6366f1' : 'rgba(99,102,241,0.22)'}`,
+        border: `1.5px solid ${focused ? '#14532d' : 'rgba(20,83,45,0.22)'}`,
         borderRadius: 11,
-        background: focused ? '#fff' : '#f8f9ff',
+        background: focused ? '#fff' : '#fffbf2',
         fontSize: 14,
-        color: '#1e1b4b',
+        color: '#1e293b',
         outline: 'none',
         boxSizing: 'border-box',
-        boxShadow: focused ? '0 0 0 3px rgba(99,102,241,0.12)' : 'none',
+        boxShadow: focused ? '0 0 0 3px rgba(20,83,45,0.12)' : 'none',
         transition: 'border-color 200ms ease, box-shadow 200ms ease, background 200ms ease',
       }}
     />
@@ -58,17 +58,17 @@ function AuthSelect({ value, onChange, children, required, id }) {
         width: '100%',
         height: 46,
         padding: '0 36px 0 14px',
-        border: `1.5px solid ${focused ? '#6366f1' : 'rgba(99,102,241,0.22)'}`,
+        border: `1.5px solid ${focused ? '#14532d' : 'rgba(20,83,45,0.22)'}`,
         borderRadius: 11,
-        background: focused ? '#fff' : '#f8f9ff',
+        background: focused ? '#fff' : '#fffbf2',
         fontSize: 14,
-        color: '#1e1b4b',
+        color: '#1e293b',
         outline: 'none',
         boxSizing: 'border-box',
-        boxShadow: focused ? '0 0 0 3px rgba(99,102,241,0.12)' : 'none',
+        boxShadow: focused ? '0 0 0 3px rgba(20,83,45,0.12)' : 'none',
         cursor: 'pointer',
         appearance: 'none',
-        backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236366f1' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E")`,
+        backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2314532d' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E")`,
         backgroundRepeat: 'no-repeat',
         backgroundPosition: 'right 12px center',
         backgroundSize: '15px',
@@ -89,7 +89,7 @@ function FieldLabel({ htmlFor, children }) {
         display: 'block',
         fontSize: 11.5,
         fontWeight: 700,
-        color: '#6366f1',
+        color: '#14532d',
         marginBottom: 6,
         letterSpacing: '0.4px',
         textTransform: 'uppercase',
@@ -250,16 +250,16 @@ export default function Login() {
           border: 'none',
           borderRadius: 11,
           background: loading
-            ? 'rgba(99,102,241,0.55)'
+            ? 'rgba(234,88,12,0.55)'
             : hov
-            ? 'linear-gradient(135deg,#2563eb,#4f46e5)'
-            : 'linear-gradient(135deg,#3b82f6,#6366f1)',
+            ? 'linear-gradient(135deg,#c2410c,#ea580c)'
+            : 'linear-gradient(135deg,#ea580c,#c2410c)',
           color: '#fff',
           fontSize: 14,
           fontWeight: 800,
           letterSpacing: '0.5px',
           cursor: loading ? 'not-allowed' : 'pointer',
-          boxShadow: loading ? 'none' : '0 4px 16px rgba(99,102,241,0.32)',
+          boxShadow: loading ? 'none' : '0 4px 16px rgba(234,88,12,0.32)',
           transition: 'background 200ms ease, box-shadow 200ms ease, transform 150ms ease',
           transform: hov && !loading ? 'translateY(-1px)' : 'none',
         }}
@@ -293,10 +293,10 @@ export default function Login() {
           justifyContent: 'center',
           padding: '32px 16px',
           background:
-            'radial-gradient(ellipse at 15% 35%, rgba(99,102,241,0.16) 0%, transparent 50%),' +
-            'radial-gradient(ellipse at 85% 65%, rgba(59,130,246,0.14) 0%, transparent 50%),' +
-            'radial-gradient(ellipse at 50% 10%, rgba(139,92,246,0.10) 0%, transparent 40%),' +
-            '#eef0f8',
+            'radial-gradient(ellipse at 15% 35%, rgba(20,83,45,0.16) 0%, transparent 50%),' +
+            'radial-gradient(ellipse at 85% 65%, rgba(234,88,12,0.14) 0%, transparent 50%),' +
+            'radial-gradient(ellipse at 50% 10%, rgba(22,163,74,0.10) 0%, transparent 40%),' +
+            '#fffbf2',
         }}
       >
         {/* ═══════════════════════════════════════════════════════════════════
@@ -313,7 +313,7 @@ export default function Login() {
             borderRadius: 28,
             background: '#ffffff',
             boxShadow:
-              '0 24px 64px rgba(99,102,241,0.16),' +
+              '0 24px 64px rgba(20,83,45,0.16),' +
               '0 8px 24px rgba(0,0,0,0.07)',
             display: 'flex',
             overflow: 'hidden',
@@ -344,7 +344,7 @@ export default function Login() {
                 transitionDelay: isLogin ? '0ms' : '280ms',
               }}
             >
-              <h2 style={{ fontSize: 27, fontWeight: 850, color: '#1e1b4b', marginBottom: 6, letterSpacing: '-0.3px' }}>
+              <h2 style={{ fontSize: 27, fontWeight: 850, color: '#1e293b', marginBottom: 6, letterSpacing: '-0.3px' }}>
                 Create Account
               </h2>
               <p style={{ fontSize: 13, color: '#64748b', marginBottom: 24, lineHeight: 1.5 }}>
@@ -393,9 +393,9 @@ export default function Login() {
 
               {/* Google Sign-Up divider */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0 4px' }}>
-                <div style={{ flex: 1, height: 1, background: 'rgba(99,102,241,0.15)' }} />
+                <div style={{ flex: 1, height: 1, background: 'rgba(20,83,45,0.15)' }} />
                 <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700, letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>OR CONTINUE WITH</span>
-                <div style={{ flex: 1, height: 1, background: 'rgba(99,102,241,0.15)' }} />
+                <div style={{ flex: 1, height: 1, background: 'rgba(20,83,45,0.15)' }} />
               </div>
               <GoogleSignInButton redirectTo={redirectTo || '/user/dashboard'} label="Sign up with Google" />
             </div>
@@ -425,7 +425,7 @@ export default function Login() {
                 transitionDelay: !isLogin ? '0ms' : '280ms',
               }}
             >
-              <h2 style={{ fontSize: 27, fontWeight: 850, color: '#1e1b4b', marginBottom: 6, letterSpacing: '-0.3px' }}>
+              <h2 style={{ fontSize: 27, fontWeight: 850, color: '#1e293b', marginBottom: 6, letterSpacing: '-0.3px' }}>
                 Login
               </h2>
               <p style={{ fontSize: 13, color: '#64748b', marginBottom: 24, lineHeight: 1.5 }}>
@@ -460,7 +460,7 @@ export default function Login() {
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: '#6366f1',
+                      color: '#14532d',
                       fontSize: 12,
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -480,21 +480,21 @@ export default function Login() {
 
               {/* Google Sign-In divider */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0 4px' }}>
-                <div style={{ flex: 1, height: 1, background: 'rgba(99,102,241,0.15)' }} />
+                <div style={{ flex: 1, height: 1, background: 'rgba(20,83,45,0.15)' }} />
                 <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700, letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>OR CONTINUE WITH</span>
-                <div style={{ flex: 1, height: 1, background: 'rgba(99,102,241,0.15)' }} />
+                <div style={{ flex: 1, height: 1, background: 'rgba(20,83,45,0.15)' }} />
               </div>
               <GoogleSignInButton redirectTo={redirectTo || '/user/dashboard'} label="Sign in with Google" />
             </div>
           </div>
 
           {/* ═════════════════════════════════════════════════════════════════
-              BLUE SLIDING PANEL
+              BRAND SLIDING PANEL
               Login  mode: left = 0    (covers left slot)
               Register mode: left = 50% (covers right slot)
           ═════════════════════════════════════════════════════════════════ */}
           <div
-            className="auth-blue-panel"
+            className="auth-brand-panel"
             aria-hidden="true"
             style={{
               position: 'absolute',
@@ -504,7 +504,7 @@ export default function Login() {
               height: '100%',
               zIndex: 10,
               transition: 'left 700ms cubic-bezier(.68,-0.1,.265,1.1)',
-              background: 'linear-gradient(145deg, #3b82f6 0%, #6366f1 55%, #7c3aed 100%)',
+              background: 'linear-gradient(145deg, #14532d 0%, #15803d 55%, #16a34a 100%)',
               borderRadius: 24,
               display: 'flex',
               flexDirection: 'column',
@@ -513,7 +513,7 @@ export default function Login() {
               padding: '48px 36px',
               textAlign: 'center',
               overflow: 'hidden',
-              boxShadow: '0 8px 32px rgba(99,102,241,0.38)',
+              boxShadow: '0 8px 32px rgba(20,83,45,0.38)',
             }}
           >
             {/* Decorative background circles */}
@@ -531,7 +531,7 @@ export default function Login() {
               transform: 'translate(-50%,-50%)',
             }} />
 
-            {/* ── Content: LOGIN mode (blue is on LEFT) ── */}
+            {/* ── Content: LOGIN mode (brand is on LEFT) ── */}
             <div style={{
               position: 'absolute',
               inset: 0,
@@ -568,7 +568,7 @@ export default function Login() {
               </PanelButton>
             </div>
 
-            {/* ── Content: REGISTER mode (blue is on RIGHT) ── */}
+            {/* ── Content: REGISTER mode (brand is on RIGHT) ── */}
             <div style={{
               position: 'absolute',
               inset: 0,
@@ -624,8 +624,8 @@ export default function Login() {
             /* On mobile hide the slot that isn't current mode */
             .auth-card[data-mode="login"] .auth-slot-left  { display: none !important; }
             .auth-card[data-mode="register"] .auth-slot-right { display: none !important; }
-            /* Blue panel: relative (in flow), always on top, no sliding */
-            .auth-blue-panel {
+            /* Brand panel: relative (in flow), always on top, no sliding */
+            .auth-brand-panel {
               position: relative !important;
               left: 0 !important;
               width: 100% !important;
@@ -642,7 +642,7 @@ export default function Login() {
             .auth-slot-right {
               padding: 40px 28px !important;
             }
-            .auth-blue-panel > div {
+            .auth-brand-panel > div {
               padding: 32px 20px !important;
             }
           }
@@ -652,7 +652,7 @@ export default function Login() {
           }
           /* Focus ring for keyboard nav */
           .auth-card button:focus-visible {
-            outline: 2px solid #6366f1;
+            outline: 2px solid #14532d;
             outline-offset: 2px;
           }
         `}</style>

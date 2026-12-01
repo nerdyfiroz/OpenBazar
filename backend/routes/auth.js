@@ -14,6 +14,50 @@ const { uploadSellerVerification, processVerificationUploads } = require('../mid
 
 const router = express.Router();
 
+// ── Auth hardening helpers ──────────────────────────────────────────────────
+// Never return a raw Mongoose user document: the DTOs below are the only
+// shape user data leaves the API in. Passwords, OTPs / OTP hashes, token
+// hashes, ID numbers and bank details are never included.
+const SENSITIVE_USER_SELECT =
+  '-password -otp -otpHash -otpExpiry -otpAttempts ' +
+  '-emailVerificationTokenHash -emailVerificationTokenExpiry ' +
+  '-phoneOtpHash -phoneOtpExpiresAt -phoneOtpAttempts';
+
+const hashEmailOtp = (otp) => crypto.createHash('sha256').update(String(otp)).digest('hex');
+
+// Email OTPs: max 5 failed attempts across /verify-otp and /reset-password,
+// then the code is void and a new one must be requested.
+const EMAIL_OTP_MAX_ATTEMPTS = 5;
+
+// JWTs carry tokenVersion so password reset/change invalidates old tokens.
+// Expiry stays 7d only because middleware/auth.js enforces this check.
+const signAuthToken = (user) =>
+  jwt.sign(
+    { id: user._id, role: user.role, tokenVersion: user.tokenVersion || 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+
+const toPublicUserDTO = (user) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone || '',
+  role: user.role,
+  storeName: user.sellerApplication?.storeName || '',
+  isVerified: Boolean(user.isVerified),
+  isBlocked: Boolean(user.isBlocked),
+  isSellerVerifiedBadge: Boolean(user.isSellerVerifiedBadge),
+  sellerApplicationStatus: user.sellerApplication?.status || 'none',
+  sellerVerificationStatus: user.sellerVerification?.badgeStatus || 'unverified',
+  createdAt: user.createdAt
+});
+
+const toAdminUserDTO = (user) => ({
+  ...toPublicUserDTO(user),
+  phoneVerified: Boolean(user.phoneVerified)
+});
+
 const isSystemAdminUser = (user) => {
   const configuredSystemAdminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   if (!configuredSystemAdminEmail) {
@@ -31,7 +75,11 @@ const requireSystemAdmin = (req, res, next) => {
 };
 
 const getEmailVerificationArtifacts = () => {
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  // crypto.randomInt, not Math.random; only the SHA-256 hash is stored.
+  // The plaintext `otp` is returned in-memory only so it can be emailed,
+  // and is never stored or logged.
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const otpHash = hashEmailOtp(otp);
   const otpExpiry = new Date(Date.now() + 5 * 60 * 1000);
 
   const verificationToken = crypto.randomBytes(32).toString('hex');
@@ -43,6 +91,7 @@ const getEmailVerificationArtifacts = () => {
 
   return {
     otp,
+    otpHash,
     otpExpiry,
     verificationToken,
     emailVerificationTokenHash,
@@ -56,11 +105,13 @@ const buildEmailVerificationLink = (email, verificationToken) => {
 };
 
 const getPasswordResetOtpArtifacts = () => {
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const otpHash = hashEmailOtp(otp);
   const otpExpiry = new Date(Date.now() + 5 * 60 * 1000);
 
   return {
     otp,
+    otpHash,
     otpExpiry
   };
 };
@@ -108,6 +159,7 @@ router.post('/register', [
     
     const {
       otp,
+      otpHash,
       otpExpiry,
       verificationToken,
       emailVerificationTokenHash,
@@ -149,22 +201,24 @@ router.post('/register', [
         reviewedBy: null,
         note: ''
       };
-      user.otp = otp;
+      user.otpHash = otpHash;
       user.otpExpiry = otpExpiry;
+      user.otpAttempts = 0;
       user.emailVerificationTokenHash = emailVerificationTokenHash;
       user.emailVerificationTokenExpiry = emailVerificationTokenExpiry;
       await user.save();
     } else {
-      user = new User({ 
-        name, email, phone, password: hash, 
+      user = new User({
+        name, email, phone, password: hash,
         role: userRole,
         isBlocked,
         isSellerVerifiedBadge: false,
-        otp,
+        otpHash,
         otpExpiry,
+        otpAttempts: 0,
         emailVerificationTokenHash,
         emailVerificationTokenExpiry,
-        isVerified: false 
+        isVerified: false
       });
       await user.save();
     }
@@ -187,13 +241,12 @@ router.get('/verify-email-link', async (req, res) => {
 
     const user = await User.findOne({ email: String(email).toLowerCase() });
     if (!user) return res.status(404).json({ message: 'User not found' });
+    // Already verified: do NOT issue a fresh JWT here. This endpoint is
+    // unauthenticated and the supplied token was never checked, so
+    // minting a token would let anyone with an email address sign in
+    // as that user. The caller should log in normally instead.
     if (user.isVerified) {
-      const existingToken = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
-      return res.json({
-        message: 'Email already verified',
-        token: existingToken,
-        user: { id: user._id, name: user.name, role: user.role, isSellerVerifiedBadge: Boolean(user.isSellerVerifiedBadge) }
-      });
+      return res.status(400).json({ message: 'Email already verified. Please log in.' });
     }
 
     const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
@@ -205,13 +258,14 @@ router.get('/verify-email-link', async (req, res) => {
     }
 
     user.isVerified = true;
-    user.otp = undefined;
-    user.otpExpiry = undefined;
+    user.otpHash = '';
+    user.otpExpiry = null;
+    user.otpAttempts = 0;
     user.emailVerificationTokenHash = undefined;
     user.emailVerificationTokenExpiry = undefined;
     await user.save();
 
-    const authToken = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const authToken = signAuthToken(user);
     res.json({
       message: 'Email verified successfully',
       token: authToken,
@@ -236,17 +290,37 @@ router.post('/verify-otp', [
 
     if (!user) return res.status(404).json({ message: 'User not found' });
     if (user.isVerified) return res.status(400).json({ message: 'User already verified' });
-    if (user.otp !== otp) return res.status(400).json({ message: 'Invalid OTP code' });
-    if (new Date() > user.otpExpiry) return res.status(400).json({ message: 'OTP has expired. Please resend.' });
+    if ((user.otpAttempts || 0) >= EMAIL_OTP_MAX_ATTEMPTS) {
+      // Too many failed guesses: void the code; a new one must be requested.
+      user.otpHash = '';
+      user.otpExpiry = null;
+      user.otpAttempts = 0;
+      await user.save();
+      return res.status(429).json({ message: 'Too many failed attempts. Please request a new OTP.' });
+    }
+    if (!user.otpHash || !user.otpExpiry || new Date() > user.otpExpiry) {
+      return res.status(400).json({ message: 'OTP has expired. Please resend.' });
+    }
+    if (hashEmailOtp(otp) !== user.otpHash) {
+      user.otpAttempts = (user.otpAttempts || 0) + 1;
+      await user.save();
+      const remaining = EMAIL_OTP_MAX_ATTEMPTS - user.otpAttempts;
+      return res.status(400).json({
+        message: remaining > 0
+          ? `Invalid OTP code. ${remaining} attempt${remaining !== 1 ? 's' : ''} left.`
+          : 'Too many failed attempts. Please request a new OTP.'
+      });
+    }
 
     user.isVerified = true;
-    user.otp = undefined;
-    user.otpExpiry = undefined;
+    user.otpHash = '';
+    user.otpExpiry = null;
+    user.otpAttempts = 0;
     user.emailVerificationTokenHash = undefined;
     user.emailVerificationTokenExpiry = undefined;
     await user.save();
 
-    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signAuthToken(user);
     res.json({ message: 'Email verified successfully', token, user: { id: user._id, name: user.name, role: user.role, isSellerVerifiedBadge: Boolean(user.isSellerVerifiedBadge) } });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -271,6 +345,7 @@ router.post('/resend-otp', [body('email').isEmail()], async (req, res) => {
 
     const {
       otp,
+      otpHash,
       otpExpiry,
       verificationToken,
       emailVerificationTokenHash,
@@ -278,8 +353,9 @@ router.post('/resend-otp', [body('email').isEmail()], async (req, res) => {
     } = getEmailVerificationArtifacts();
     const verificationLink = buildEmailVerificationLink(email, verificationToken);
 
-    user.otp = otp;
+    user.otpHash = otpHash;
     user.otpExpiry = otpExpiry;
+    user.otpAttempts = 0;
     user.emailVerificationTokenHash = emailVerificationTokenHash;
     user.emailVerificationTokenExpiry = emailVerificationTokenExpiry;
     await user.save();
@@ -302,9 +378,10 @@ router.post('/forgot-password', [body('email').isEmail()], async (req, res) => {
     if (!user) return res.status(404).json({ message: 'User not found' }); // Don't leak exists for highly secure apps, but fine here
     if (!user.isVerified) return res.status(403).json({ message: 'Please verify your email before resetting password' });
 
-    const { otp, otpExpiry } = getPasswordResetOtpArtifacts();
-    user.otp = otp;
+    const { otp, otpHash, otpExpiry } = getPasswordResetOtpArtifacts();
+    user.otpHash = otpHash;
     user.otpExpiry = otpExpiry;
+    user.otpAttempts = 0;
     await user.save();
 
     sendEmail(user.email, 'OpenBazar Password Reset', generateOTPTemplate(otp));
@@ -328,12 +405,34 @@ router.post('/reset-password', [
 
     if (!user) return res.status(404).json({ message: 'User not found' });
     if (!user.isVerified) return res.status(403).json({ message: 'Please verify your email before resetting password' });
-    if (user.otp !== otp) return res.status(400).json({ message: 'Invalid OTP' });
-    if (new Date() > user.otpExpiry) return res.status(400).json({ message: 'OTP Expired' });
+    if ((user.otpAttempts || 0) >= EMAIL_OTP_MAX_ATTEMPTS) {
+      user.otpHash = '';
+      user.otpExpiry = null;
+      user.otpAttempts = 0;
+      await user.save();
+      return res.status(429).json({ message: 'Too many failed attempts. Please request a new OTP.' });
+    }
+    if (!user.otpHash || !user.otpExpiry || new Date() > user.otpExpiry) {
+      return res.status(400).json({ message: 'OTP Expired' });
+    }
+    if (hashEmailOtp(otp) !== user.otpHash) {
+      user.otpAttempts = (user.otpAttempts || 0) + 1;
+      await user.save();
+      const remaining = EMAIL_OTP_MAX_ATTEMPTS - user.otpAttempts;
+      return res.status(400).json({
+        message: remaining > 0
+          ? `Invalid OTP. ${remaining} attempt${remaining !== 1 ? 's' : ''} left.`
+          : 'Too many failed attempts. Please request a new OTP.'
+      });
+    }
 
     user.password = await bcrypt.hash(newPassword, 10);
-    user.otp = undefined;
-    user.otpExpiry = undefined;
+    // Invalidate all existing JWTs: bump tokenVersion and stamp the change.
+    user.passwordChangedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    user.otpHash = '';
+    user.otpExpiry = null;
+    user.otpAttempts = 0;
     await user.save();
 
     res.json({ message: 'Password has been reset successfully. You can now login.' });
@@ -355,7 +454,7 @@ router.post('/login', async (req, res) => {
     if (user.isBlocked) return res.status(403).json({ message: 'Account blocked or pending approval' });
 
     // Phone verification is optional - issue standard JWT token directly
-    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signAuthToken(user);
     res.json({
       token,
       user: {
@@ -383,9 +482,21 @@ router.post('/google', async (req, res) => {
     if (!googleRes.ok) return res.status(401).json({ message: 'Invalid Google token' });
     const payload = await googleRes.json();
 
+    // Fail closed: without a configured GOOGLE_CLIENT_ID the audience
+    // cannot be verified, so Google sign-in is unavailable.
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (clientId && payload.aud !== clientId) {
+    if (!clientId) {
+      return res.status(500).json({ message: 'Google sign-in is not configured' });
+    }
+    if (payload.aud !== clientId) {
       return res.status(401).json({ message: 'Token audience mismatch' });
+    }
+    const allowedIssuers = ['accounts.google.com', 'https://accounts.google.com'];
+    if (!allowedIssuers.includes(payload.iss)) {
+      return res.status(401).json({ message: 'Token issuer mismatch' });
+    }
+    if (!payload.exp || Number(payload.exp) * 1000 <= Date.now()) {
+      return res.status(401).json({ message: 'Google token expired' });
     }
     if (!payload.email_verified || payload.email_verified === 'false') {
       return res.status(401).json({ message: 'Google email not verified' });
@@ -413,7 +524,7 @@ router.post('/google', async (req, res) => {
     }
 
     // Phone verification is optional - issue standard JWT token directly
-    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signAuthToken(user);
     return res.json({
       token,
       user: {
@@ -479,7 +590,7 @@ const handleSendPhoneOtp = async (req, res) => {
       }
     }
 
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
 
     user.phone = rawPhone;
@@ -489,12 +600,18 @@ const handleSendPhoneOtp = async (req, res) => {
     user.phoneOtpAttempts = 0;
     await user.save();
 
-    const { maskedPhone } = await sendPhoneOtp(rawPhone, otp);
+    const smsResult = await sendPhoneOtp(rawPhone, otp);
+    if (!smsResult.success) {
+      // Never report success when no SMS was delivered (e.g. no gateway
+      // configured). The stored OTP stays valid until expiry; the client
+      // should tell the user delivery failed instead of "check your phone".
+      return res.status(503).json({ message: smsResult.error || 'SMS delivery failed. Please try again later.' });
+    }
 
     res.json({
       success: true,
-      message: `Verification code sent to ${maskedPhone}`,
-      maskedPhone
+      message: `Verification code sent to ${smsResult.maskedPhone}`,
+      maskedPhone: smsResult.maskedPhone
     });
   } catch (err) {
     console.error('[SendPhoneOTP]', err.message);
@@ -586,7 +703,7 @@ const handleVerifyPhoneOtp = async (req, res) => {
     user.phoneOtpAttempts = 0;
     await user.save();
 
-    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signAuthToken(user);
     return res.json({
       success: true,
       message: 'Mobile number verified successfully!',
@@ -622,7 +739,7 @@ router.get('/seller-verification-fee', authenticate, async (req, res) => {
 
 router.get('/seller-status', authenticate, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id).select('-password');
+    const user = await User.findById(req.user._id).select(SENSITIVE_USER_SELECT);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     const fee = await getSellerVerificationFee();
@@ -674,12 +791,18 @@ router.post('/seller/apply', authenticate, uploadSellerVerification, [
       if (file.path && (file.path.startsWith('http://') || file.path.startsWith('https://'))) {
         return file.path;
       }
-      return `/uploads/seller-verification/${file.filename}`;
+      // Files live in uploads-private/ and are served ONLY via the
+      // authenticated /api/verification-files route (never the public
+      // /uploads static root). Cloudinary URLs pass through unchanged.
+      return `/api/verification-files/${file.filename}`;
     };
 
+    // Every (re-)application goes back to 'pending' for admin review, even
+    // for an existing approved seller submitting new documents. A blocked
+    // user stays blocked: applying must never unblock an account.
     user.sellerApplication = {
       ...user.sellerApplication,
-      status: isExistingSeller ? 'approved' : 'pending',
+      status: 'pending',
       storeName: req.body.storeName,
       realName: req.body.realName,
       idType: req.body.idType,
@@ -690,13 +813,24 @@ router.post('/seller/apply', authenticate, uploadSellerVerification, [
       faceVerificationUrl: faceVerification ? toUrl(faceVerification) : user.sellerApplication.faceVerificationUrl,
       idDocumentUrl: idDocument ? toUrl(idDocument) : user.sellerApplication.idDocumentUrl,
       submittedAt: new Date(),
-      reviewedAt: isExistingSeller ? user.sellerApplication.reviewedAt : null,
-      reviewNote: isExistingSeller ? user.sellerApplication.reviewNote : ''
+      reviewedAt: null,
+      reviewNote: ''
     };
-    user.isBlocked = false;
+    if (isExistingSeller) {
+      // Lose the verified badge until an admin re-approves the new
+      // documents — flag AND verification record, so the admin queue and
+      // the storefront agree the seller is unverified until re-approved.
+      // The payment claim itself is kept, so a fee already paid does not
+      // have to be paid again to re-verify after document review.
+      user.isSellerVerifiedBadge = false;
+      if (user.sellerVerification) {
+        user.sellerVerification.badgeStatus = 'unverified';
+        user.sellerVerification.verifiedAt = null;
+      }
+    }
     await user.save();
 
-    res.json({ message: isExistingSeller ? 'Seller profile updated successfully' : 'Seller application submitted successfully', sellerApplication: user.sellerApplication });
+    res.json({ message: isExistingSeller ? 'Seller profile updated successfully. Your application is pending re-approval.' : 'Seller application submitted successfully', sellerApplication: user.sellerApplication });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -720,11 +854,15 @@ router.post('/seller/verification/request', authenticate, [
       return res.status(400).json({ message: `Subscription tip must be at least ৳${fee.toFixed(2)}` });
     }
 
+    // A typed transactionRef is only a CLAIM, not proof of payment: it goes
+    // into the admin manual-check queue as 'pending-review'. An admin must
+    // verify the payment and approve it via PUT /admin/sellers/:id/verified-badge
+    // (action 'verify'), which is the only path that sets paymentStatus 'paid'.
     user.sellerVerification = {
       badgeStatus: 'pending',
       subscriptionFeeAmount: fee,
       tipPaidAmount: tipAmount,
-      paymentStatus: fee === 0 ? 'waived' : 'paid',
+      paymentStatus: fee === 0 ? 'waived' : 'pending-review',
       transactionRef: String(req.body.transactionRef || '').trim(),
       requestedAt: new Date(),
       verifiedAt: null,
@@ -734,15 +872,15 @@ router.post('/seller/verification/request', authenticate, [
     };
     await user.save();
 
-    res.json({ message: 'Verified badge request submitted', sellerVerification: user.sellerVerification });
+    res.json({ message: fee === 0 ? 'Verified badge request submitted' : 'Verified badge request submitted for payment review', sellerVerification: user.sellerVerification });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 });
 
-// Get current user
+// Get current user (explicit DTO — never the raw user document)
 router.get('/me', authenticate, (req, res) => {
-  res.json(req.user);
+  res.json(toPublicUserDTO(req.user));
 });
 
 // Admin user management
@@ -795,8 +933,26 @@ router.post('/admin/create', authenticate, authorize(['admin']), requireSystemAd
 
 router.get('/users', authenticate, authorize(['admin']), async (req, res) => {
   try {
-    const users = await User.find().select('-password').sort({ createdAt: -1 });
-    res.json(users);
+    const { page = 1, limit = 20 } = req.query;
+    const parsedPage = Math.max(Number(page) || 1, 1);
+    const parsedLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+
+    const [users, total] = await Promise.all([
+      User.find().select(SENSITIVE_USER_SELECT).sort({ createdAt: -1 })
+        .skip((parsedPage - 1) * parsedLimit)
+        .limit(parsedLimit),
+      User.countDocuments()
+    ]);
+
+    // Shape matches the product list pattern ({users, total, page,
+    // totalPages}); the admin dashboard's normalizeList already reads
+    // payload['users'], so existing callers keep working.
+    res.json({
+      users: users.map(toAdminUserDTO),
+      total,
+      page: parsedPage,
+      totalPages: Math.ceil(total / parsedLimit)
+    });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -825,9 +981,10 @@ router.get('/admin/seller-applications', authenticate, authorize(['admin']), asy
     const users = await User.find({
       role: { $ne: 'admin' },
       'sellerApplication.status': { $in: ['pending', 'approved', 'rejected'] }
-    }).select('-password').sort({ 'sellerApplication.submittedAt': -1, createdAt: -1 });
+    }).select(SENSITIVE_USER_SELECT).sort({ 'sellerApplication.submittedAt': -1, createdAt: -1 });
 
-    res.json(users);
+    // Admin review needs the application itself; OTP/token fields stay excluded.
+    res.json(users.map((u) => ({ ...toAdminUserDTO(u), sellerApplication: u.sellerApplication })));
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -851,9 +1008,12 @@ router.put('/admin/seller-applications/:id', authenticate, authorize(['admin']),
     user.sellerApplication.reviewNote = reviewNote;
 
     if (reviewStatus === 'approved') {
+      // Approval grants the seller role ONLY. The verified badge is a
+      // separate step (PUT /admin/sellers/:id/verified-badge 'verify')
+      // after document review AND verification-fee payment confirmation.
+      // Approving an application must never grant the badge.
       user.role = 'seller';
       user.isBlocked = false;
-      user.isSellerVerifiedBadge = true; // Grant golden badge upon approval
     }
 
     await user.save();
@@ -876,9 +1036,12 @@ router.get('/admin/seller-verification-requests', authenticate, authorize(['admi
     const users = await User.find({
       role: { $in: ['seller'] },
       'sellerVerification.badgeStatus': { $in: ['pending', 'verified', 'rejected'] }
-    }).select('-password').sort({ 'sellerVerification.requestedAt': -1, createdAt: -1 });
+    }).select(SENSITIVE_USER_SELECT).sort({ 'sellerVerification.requestedAt': -1, createdAt: -1 });
 
-    res.json(users);
+    // This is the manual-check queue for 'pending-review' payment claims:
+    // badgeStatus 'pending' + paymentStatus 'pending-review' means an admin
+    // still has to verify the transaction before approving the badge.
+    res.json(users.map((u) => ({ ...toAdminUserDTO(u), sellerVerification: u.sellerVerification })));
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -923,9 +1086,35 @@ router.put('/admin/sellers/:id/verified-badge', authenticate, authorize(['admin'
     const note = String(req.body.note || '').trim();
 
     if (action === 'verify') {
+      // Document review first: the seller application must be approved.
+      // Waiving the fee bypasses the payment check only, never this.
+      if (user.sellerApplication?.status !== 'approved') {
+        return res.status(400).json({
+          message: 'Seller documents must be approved first. Approve the seller application before granting the verified badge.'
+        });
+      }
+      // A submitted verification claim must exist (badgeStatus 'pending'
+      // from POST /seller/verification/request, or a previous 'paid'
+      // claim) — unless the admin explicitly waives the fee.
+      const claimBadgeStatus = user.sellerVerification?.badgeStatus || 'unverified';
+      const claimPaymentStatus = user.sellerVerification?.paymentStatus || 'unpaid';
+      if (!waiveFee && claimBadgeStatus !== 'pending' && claimPaymentStatus !== 'paid') {
+        return res.status(400).json({
+          message: 'No pending verification request for this seller. Ask the seller to submit a verification request first, or pass waiveFee=true.'
+        });
+      }
       const requiredFee = Number(user.sellerVerification?.subscriptionFeeAmount || 0);
       const paidAmount = Number(user.sellerVerification?.tipPaidAmount || 0);
       const hasPaidEnough = paidAmount >= requiredFee;
+      // Manual check: only a submitted payment claim ('pending-review', or
+      // 'waived' for a zero fee) can be approved as paid. 'unpaid' means no
+      // verification request was ever submitted for this seller.
+      const paymentStatus = user.sellerVerification?.paymentStatus || 'unpaid';
+      if (!waiveFee && requiredFee > 0 && paymentStatus !== 'pending-review' && paymentStatus !== 'paid') {
+        return res.status(400).json({
+          message: 'No pending payment claim to verify for this seller. Ask the seller to submit a verification request first.'
+        });
+      }
 
       if (!waiveFee && !hasPaidEnough) {
         return res.status(400).json({
@@ -943,6 +1132,10 @@ router.put('/admin/sellers/:id/verified-badge', authenticate, authorize(['admin'
     } else if (action === 'reject') {
       user.isSellerVerifiedBadge = false;
       user.sellerVerification.badgeStatus = 'rejected';
+      // The payment claim was not accepted: it is not paid.
+      if (user.sellerVerification.paymentStatus === 'pending-review') {
+        user.sellerVerification.paymentStatus = 'unpaid';
+      }
       user.sellerVerification.rejectedAt = new Date();
       user.sellerVerification.verifiedAt = null;
       user.sellerVerification.reviewedBy = req.user._id;
@@ -1057,6 +1250,9 @@ router.put('/change-password', authenticate, [
     if (!match) return res.status(400).json({ message: 'Current password is incorrect' });
 
     user.password = await bcrypt.hash(req.body.newPassword, 10);
+    // Invalidate all other sessions: bump tokenVersion and stamp the change.
+    user.passwordChangedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
     res.json({ message: 'Password changed successfully' });
   } catch (err) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { getLang, t } from '../utils/i18n';
 
 /* ─── Particle data: offset-x per particle ─────────────────────────────── */
 const PARTICLES = [
@@ -91,6 +92,7 @@ function TrailingLine({ active }) {
  *   disabled  boolean  — extra guard (e.g. cart empty)
  */
 export default function OrderCompleteButton({ status = 'idle', disabled = false }) {
+  const lang = getLang();
   const isIdle       = status === 'idle';
   const isProcessing = status === 'processing';
   const isSuccess    = status === 'success';
@@ -99,12 +101,12 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
 
   /* ── Button background colour ── */
   const bgColor = isSuccess
-    ? '#16a34a'          /* green-600 */
+    ? '#14532D'          /* brand-700 */
     : isError
     ? '#ef4444'          /* red-500   */
-    : '#f97316';         /* orange-500 */
+    : '#EA580C';         /* mango-500 */
 
-  const hoverBg = isSuccess ? '#15803d' : '#ea6b0f';
+  const hoverBg = isSuccess ? '#0B3D20' : '#C2410C'; /* brand-900-ish / mango-600 */
 
   /* ── Pill style ── */
   const pillStyle = {
@@ -128,10 +130,10 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
     userSelect: 'none',
     transition: 'background 400ms ease, box-shadow 300ms ease, transform 200ms ease',
     boxShadow: isProcessing
-      ? '0 0 0 3px rgba(249,115,22,0.25), 0 4px 14px rgba(249,115,22,0.35)'
+      ? '0 0 0 3px rgba(234,88,12,0.25), 0 4px 14px rgba(234,88,12,0.35)'
       : isSuccess
-      ? '0 0 0 3px rgba(22,163,74,0.25), 0 4px 14px rgba(22,163,74,0.3)'
-      : '0 2px 8px rgba(249,115,22,0.25)',
+      ? '0 0 0 3px rgba(20,83,45,0.25), 0 4px 14px rgba(20,83,45,0.3)'
+      : '0 2px 8px rgba(234,88,12,0.25)',
     animation: isSuccess
       ? 'btn-success-pop 0.5s cubic-bezier(0.34,1.56,0.64,1) forwards'
       : isError
@@ -156,8 +158,8 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
           whiteSpace: 'nowrap',
         }}
       >
-        {isProcessing && 'Placing order…'}
-        {isSuccess    && 'Order placed successfully.'}
+        {isProcessing && t('placingOrder', lang)}
+        {isSuccess    && t('orderPlacedBtn', lang)}
         {isError      && 'Order placement failed. Please try again.'}
       </span>
 
@@ -166,10 +168,10 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
         disabled={isLocked || disabled}
         aria-disabled={isLocked || disabled}
         aria-label={
-          isProcessing ? 'Placing order…'
-          : isSuccess  ? 'Order placed successfully'
-          : isError    ? 'Order failed, please try again'
-          : 'Complete Order'
+          isProcessing ? t('placingOrder', lang)
+          : isSuccess  ? t('orderPlacedBtn', lang)
+          : isError    ? t('orderFailed', lang)
+          : t('completeOrder', lang)
         }
         style={pillStyle}
         onMouseEnter={(e) => {
@@ -179,7 +181,7 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
           if (!isLocked && !disabled) e.currentTarget.style.background = bgColor;
         }}
         onFocus={(e) => {
-          e.currentTarget.style.boxShadow = `0 0 0 3px rgba(249,115,22,0.4), 0 2px 8px rgba(249,115,22,0.25)`;
+          e.currentTarget.style.boxShadow = `0 0 0 3px rgba(234,88,12,0.4), 0 2px 8px rgba(234,88,12,0.25)`;
         }}
         onBlur={(e) => {
           e.currentTarget.style.boxShadow = pillStyle.boxShadow;
@@ -188,7 +190,7 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
         {/* ── IDLE label ── */}
         {isIdle && (
           <span style={{ animation: 'label-fade-in 0.2s ease forwards' }}>
-            Complete Order
+            {t('completeOrder', lang)}
           </span>
         )}
 
@@ -254,7 +256,7 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
               animation: 'label-fade-in 0.3s 0.1s ease both',
             }}
           >
-            Order Placed
+            {t('orderPlacedBtn', lang)}
             <CheckmarkIcon />
           </span>
         )}
@@ -262,7 +264,7 @@ export default function OrderCompleteButton({ status = 'idle', disabled = false 
         {/* ── ERROR state ── */}
         {isError && (
           <span style={{ animation: 'label-fade-in 0.2s ease forwards' }}>
-            Try Again
+            {t('tryAgainBtn', lang)}
           </span>
         )}
       </button>

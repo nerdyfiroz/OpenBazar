@@ -18,6 +18,31 @@ if (IS_CLOUD) {
   });
 }
 
+// ── Strict file filter: images for photos, MP4 only for video ─────────────────
+// Both the MIME type AND the file extension must be allowlisted. Anything else
+// (HTML/JS/SVG/executables, other video or image formats) is rejected so an
+// upload can never become a stored-XSS payload served from /uploads.
+// NOTE: magic-byte verification is not done here — no helper for it exists in
+// the codebase and multer's fileFilter runs before any file bytes are available.
+const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const ALLOWED_VIDEO_MIMES = ['video/mp4'];
+const ALLOWED_VIDEO_EXTS = ['.mp4'];
+
+const productFileFilter = (req, file, cb) => {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  if (file.fieldname === 'video') {
+    if (ALLOWED_VIDEO_MIMES.includes(file.mimetype) && ALLOWED_VIDEO_EXTS.includes(ext)) {
+      return cb(null, true);
+    }
+  } else if (file.fieldname === 'photos') {
+    if (ALLOWED_IMAGE_MIMES.includes(file.mimetype) && ALLOWED_IMAGE_EXTS.includes(ext)) {
+      return cb(null, true);
+    }
+  }
+  cb(new Error(`Invalid file type for ${file.fieldname}: only JPG, PNG or WebP images and MP4 video are allowed`));
+};
+
 // ── Multer: memory storage when using Cloudinary, disk otherwise ──────────────
 let upload;
 
@@ -25,6 +50,7 @@ if (IS_CLOUD) {
   // Store files in memory — we upload to Cloudinary manually afterwards
   upload = multer({
     storage: multer.memoryStorage(),
+    fileFilter: productFileFilter,
     limits: { fileSize: 10 * 1024 * 1024, files: 4 }
   });
 } else {
@@ -39,6 +65,7 @@ if (IS_CLOUD) {
         cb(null, `${file.fieldname}-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
       }
     }),
+    fileFilter: productFileFilter,
     limits: { fileSize: 10 * 1024 * 1024, files: 4 }
   });
 }

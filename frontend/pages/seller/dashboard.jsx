@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { FraudBadge, FraudCheckDetail } from '../../components/FraudBadge';
 import MarketplaceLayout from '../../components/MarketplaceLayout';
 import { resolveImageSrc } from '../../utils/resolveImageSrc';
 import SmartImage from '../../components/SmartImage';
@@ -23,8 +25,8 @@ const blankForm = {
 // ─── Status badge colours ────────────────────────────────────────────────────
 const STATUS_COLOR = {
   pending: 'bg-yellow-100 text-yellow-700',
-  paid: 'bg-blue-100 text-blue-700',
-  confirmed: 'bg-indigo-100 text-indigo-700',
+  paid: 'bg-brand-100 text-brand-700',
+  confirmed: 'bg-mango-100 text-mango-700',
   processing: 'bg-purple-100 text-purple-700',
   shipped: 'bg-cyan-100 text-cyan-700',
   delivered: 'bg-green-100 text-green-700',
@@ -33,7 +35,7 @@ const STATUS_COLOR = {
 
 const blankFlashForm = {
   productId: '', requestedDiscount: '', requestedPrice: '',
-  proposedStartAt: '', proposedEndAt: '', sellerNote: ''
+  proposedStartAt: '', proposedEndAt: '', sellerNote: '', perUserLimit: ''
 };
 
 export default function SellerDashboard() {
@@ -42,7 +44,8 @@ export default function SellerDashboard() {
   const [tab, setTab] = useState('overview'); // overview | products | orders | add | flash
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [orderStats, setOrderStats] = useState({ totalOrders: 0, totalRevenue: 0, totalSold: 0 });
+  const [orderStats, setOrderStats] = useState({ totalOrders: 0, totalRevenue: 0, totalSold: 0, totalCommission: 0, totalNet: 0, commissionRate: 0 });
+  const [payoutData, setPayoutData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -101,6 +104,15 @@ export default function SellerDashboard() {
     } catch { setOrders([]); }
   };
 
+  // ── payouts: pending balance + history + per-order gross/commission/net ──
+  const loadPayouts = async (tk) => {
+    try {
+      const res = await fetch(`${API_BASE}/payouts/seller`, { headers: { Authorization: `Bearer ${tk}` } });
+      const data = await res.json();
+      if (res.ok) setPayoutData(data);
+    } catch { /* payouts section stays empty; orders still load */ }
+  };
+
   const loadProfile = async (tk) => {
     try {
       const res = await fetch(`${API_BASE}/auth/me`, { headers: { Authorization: `Bearer ${tk}` } });
@@ -131,7 +143,7 @@ export default function SellerDashboard() {
     const tk = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     setToken(tk);
     if (tk) {
-      Promise.all([loadProducts(tk), loadOrders(tk), loadFlashApps(tk), loadProfile(tk)]).then(() => setLoading(false));
+      Promise.all([loadProducts(tk), loadOrders(tk), loadPayouts(tk), loadFlashApps(tk), loadProfile(tk)]).then(() => setLoading(false));
     } else {
       router.push('/login');
     }
@@ -230,7 +242,9 @@ export default function SellerDashboard() {
           requestedPrice: Number(flashForm.requestedPrice),
           proposedStartAt: flashForm.proposedStartAt,
           proposedEndAt: flashForm.proposedEndAt,
-          sellerNote: flashForm.sellerNote
+          sellerNote: flashForm.sellerNote,
+          // Phase 4 — optional per-customer limit at the flash sale price.
+          perUserLimit: flashForm.perUserLimit === '' ? null : Number(flashForm.perUserLimit)
         })
       });
       const data = await res.json();
@@ -332,49 +346,96 @@ export default function SellerDashboard() {
         </div>
 
         {msg && (
-          <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700 flex justify-between items-center">
+          <div className="mb-4 rounded-xl border border-mango-100 bg-mango-50 px-4 py-3 text-sm text-mango-700 flex justify-between items-center">
             <span>{msg}</span>
-            <button className="ml-3 text-orange-400 hover:text-orange-600" onClick={() => setMsg('')}>✕</button>
+            <button className="ml-3 text-mango-500 hover:text-mango-600" onClick={() => setMsg('')}>✕</button>
           </div>
         )}
 
         {/* Tabs */}
         <div className="flex flex-wrap gap-6 border-b border-slate-200 px-6 font-semibold text-slate-500">
-          {['overview', 'products', 'orders', 'add', 'flash', 'kyc'].map((t) => (
+          {['overview', 'products', 'orders', 'payouts', 'add', 'flash', 'kyc'].map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`border-b-2 py-4 ${tab === t ? 'border-orange-500 text-orange-600' : 'border-transparent hover:text-slate-800'}`}
+              className={`border-b-2 py-4 ${tab === t ? 'border-mango-500 text-mango-600' : 'border-transparent hover:text-slate-800'}`}
             >
               {t === 'overview' && '📊 Overview'}
               {t === 'products' && '📦 My Products'}
               {t === 'orders' && `🛒 Orders (${orders.length})`}
+              {t === 'payouts' && '💰 Payouts'}
               {t === 'add' && '➕ Add Product'}
               {t === 'flash' && '⚡ Flash Sale'}
               {t === 'kyc' && '🏪 Store & KYC'}
             </button>
           ))}
+          {/* Phase 4 — seller vouchers live on their own page. */}
+          <Link
+            href="/seller/vouchers"
+            className="ml-auto border-b-2 border-transparent py-4 text-brand-700 hover:text-brand-800 font-bold whitespace-nowrap"
+          >
+            🎟️ My Vouchers
+          </Link>
         </div>
 
         {/* ── OVERVIEW ─────────────────────────────────────────────────────── */}
         {tab === 'overview' && (
           <div className="space-y-6 pt-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              <StatCard label="Total Products" value={productStats.total} color="bg-orange-500" />
+              <StatCard label="Total Products" value={productStats.total} color="bg-mango-500" />
               <StatCard label="Approved" value={productStats.approved} color="bg-green-500" />
               <StatCard label="Pending" value={productStats.pending} color="bg-yellow-500" />
-              <StatCard label="Total Orders" value={orderStats.totalOrders} color="bg-indigo-500" />
+              <StatCard label="Total Orders" value={orderStats.totalOrders} color="bg-brand-500" />
               <StatCard label="Units Sold" value={orderStats.totalSold} color="bg-purple-500" />
               <StatCard label="Revenue" value={`৳${Number(orderStats.totalRevenue).toFixed(0)}`} color="bg-emerald-500" />
+            </div>
+
+            {/* Payout summary — gross / commission / net are your own items only */}
+            <div className="rounded-2xl border border-[#14532D]/20 bg-[#FFFBF2] p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-[#14532D]">Payouts</h2>
+                  <p className="text-xs text-slate-500">
+                    Earnings count only your own items on delivered + paid orders, minus the {Number(payoutData?.commissionRate ?? orderStats.commissionRate ?? 0)}% commission.
+                    {Number(payoutData?.commissionRate ?? orderStats.commissionRate ?? 0) === 0 && ' Commission is 0% until the admin sets a rate.'}
+                  </p>
+                </div>
+                <button onClick={() => setTab('payouts')} className="rounded-xl bg-[#14532D] px-4 py-2 text-xs font-bold text-white hover:opacity-90">
+                  View Payouts →
+                </button>
+              </div>
+              <div className="mt-4 grid gap-3 text-center sm:grid-cols-4">
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Pending Balance</p>
+                  <p className="mt-1 text-xl font-black text-[#14532D]">৳{Number(payoutData?.pendingBalance ?? 0).toFixed(2)}</p>
+                </div>
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Net Earnings</p>
+                  <p className="mt-1 text-xl font-black text-slate-800">৳{Number(payoutData?.netEarnings ?? orderStats.totalNet ?? 0).toFixed(2)}</p>
+                </div>
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Commission</p>
+                  <p className="mt-1 text-xl font-black text-slate-800">৳{Number(payoutData?.commissionTotal ?? orderStats.totalCommission ?? 0).toFixed(2)}</p>
+                </div>
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Already Paid Out</p>
+                  <p className="mt-1 text-xl font-black text-slate-800">৳{Number(payoutData?.paidOut ?? 0).toFixed(2)}</p>
+                </div>
+              </div>
             </div>
 
             {/* Recent orders mini list */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-bold">Recent Orders</h2>
-                <button onClick={() => setTab('orders')} className="text-xs font-bold text-indigo-600 hover:underline">
-                  View All Orders ({orders.length}) →
-                </button>
+                <div className="flex items-center gap-3">
+                  <Link href="/admin/fraud-check" className="rounded-xl bg-[#14532D] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">
+                    🔍 Fraud Check Tool
+                  </Link>
+                  <button onClick={() => setTab('orders')} className="text-xs font-bold text-brand-700 hover:underline">
+                    View All Orders ({orders.length}) →
+                  </button>
+                </div>
               </div>
               {orders.length === 0 ? (
                 <p className="text-sm text-slate-500">No orders yet.</p>
@@ -387,14 +448,15 @@ export default function SellerDashboard() {
                         <p className="text-xs text-slate-500">{new Date(o.createdAt).toLocaleDateString()}</p>
                       </div>
                       <div className="flex items-center gap-3">
-                        <p className="font-black text-orange-600">৳{Number(o.myRevenue || 0).toFixed(0)}</p>
+                        <p className="font-black text-mango-600">৳{Number(o.myRevenue || 0).toFixed(0)}</p>
                         <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${STATUS_COLOR[o.status] || 'bg-slate-100 text-slate-600'}`}>
                           {o.status}
                         </span>
+                        <FraudBadge fraudCheck={o.fraudCheck} />
                         {o.status === 'pending' && (
                           <button
                             onClick={() => updateOrderStatus(o._id, 'confirmed')}
-                            className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-bold text-white hover:bg-indigo-700 shadow-xs"
+                            className="rounded-lg bg-brand-700 px-3 py-1 text-xs font-bold text-white hover:bg-brand-800 shadow-xs"
                           >
                             ✅ Confirm
                           </button>
@@ -423,7 +485,7 @@ export default function SellerDashboard() {
               <h2 className="text-xl font-bold">Your Products ({products.length})</h2>
               <div className="flex gap-2">
                 <button onClick={() => loadProducts(token)} className="rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-slate-50">Refresh</button>
-                <button onClick={() => { setForm(blankForm); setEditingId(null); setTab('add'); }} className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600">+ Add Product</button>
+                <button onClick={() => { setForm(blankForm); setEditingId(null); setTab('add'); }} className="rounded-xl bg-mango-500 px-4 py-2 text-sm font-semibold text-white hover:bg-mango-600">+ Add Product</button>
               </div>
             </div>
             {loading ? <p className="text-sm text-slate-500">Loading...</p>
@@ -455,7 +517,7 @@ export default function SellerDashboard() {
                         <p><strong>Sold:</strong> {p.soldCount || 0} units</p>
                       </div>
                       <div className="mt-3 flex gap-2">
-                        <button onClick={() => startEdit(p)} className="flex-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">✏️ Edit</button>
+                        <button onClick={() => startEdit(p)} className="flex-1 rounded-lg bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100">✏️ Edit</button>
                         <button onClick={() => setConfirmDelete(p._id)} className="flex-1 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100">🗑 Delete</button>
                       </div>
                     </article>
@@ -480,10 +542,97 @@ export default function SellerDashboard() {
                     statusColor={STATUS_COLOR}
                     onMsg={setMsg}
                     onStatusUpdate={updateOrderStatus}
+                    onFraudUpdate={(orderId, fc) => setOrders((prev) => prev.map((ord) => (ord._id === orderId ? { ...ord, fraudCheck: fc } : ord)))}
                   />
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* ── PAYOUTS ──────────────────────────────────────────────────────── */}
+        {tab === 'payouts' && (
+          <div className="space-y-6 pt-6">
+            <div className="rounded-2xl border border-[#14532D]/20 bg-[#FFFBF2] p-5 shadow-sm">
+              <h2 className="text-xl font-bold text-[#14532D]">Payouts</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Payouts are paid by the admin outside OpenBazar (bKash / bank transfer) and recorded here — no money moves through this site.
+                Your pending balance counts only your own items on delivered + paid orders, minus the {Number(payoutData?.commissionRate ?? 0)}% commission.
+              </p>
+              <div className="mt-4 grid gap-3 text-center sm:grid-cols-4">
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Pending Balance</p>
+                  <p className="mt-1 text-2xl font-black text-[#14532D]">৳{Number(payoutData?.pendingBalance ?? 0).toFixed(2)}</p>
+                </div>
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Gross Earnings</p>
+                  <p className="mt-1 text-2xl font-black text-slate-800">৳{Number(payoutData?.grossEarnings ?? 0).toFixed(2)}</p>
+                </div>
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Commission ({Number(payoutData?.commissionRate ?? 0)}%)</p>
+                  <p className="mt-1 text-2xl font-black text-slate-800">৳{Number(payoutData?.commissionTotal ?? 0).toFixed(2)}</p>
+                </div>
+                <div className="rounded-xl bg-white p-3 shadow-xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Already Paid Out</p>
+                  <p className="mt-1 text-2xl font-black text-slate-800">৳{Number(payoutData?.paidOut ?? 0).toFixed(2)}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Eligible orders — what the pending balance is made of */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="text-lg font-bold">Eligible Orders ({(payoutData?.eligibleOrders || []).length})</h3>
+              <p className="mt-1 text-xs text-slate-500">Delivered + paid orders. Each row shows your gross, the commission, and your net for that order.</p>
+              {!(payoutData?.eligibleOrders || []).length ? (
+                <p className="mt-3 text-sm text-slate-500">No delivered + paid orders yet.</p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {(payoutData.eligibleOrders || []).map((o) => (
+                    <div key={o._id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-4 py-3 text-sm">
+                      <div>
+                        <p className="font-bold text-slate-800">#{String(o._id).slice(-8).toUpperCase()}</p>
+                        <p className="text-xs text-slate-500">{new Date(o.createdAt).toLocaleDateString()} · {o.status}</p>
+                      </div>
+                      <div className="text-right text-xs">
+                        <p className="text-slate-500">Gross ৳{Number(o.gross).toFixed(2)} · Commission ৳{Number(o.commission).toFixed(2)}</p>
+                        <p className="text-base font-black text-[#14532D]">Net ৳{Number(o.net).toFixed(2)}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Payout history */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-lg font-bold">Payout History ({(payoutData?.payouts || []).length})</h3>
+                <button onClick={() => loadPayouts(token)} className="rounded-xl border px-3 py-1.5 text-xs font-semibold hover:bg-slate-50">Refresh</button>
+              </div>
+              {!(payoutData?.payouts || []).length ? (
+                <p className="text-sm text-slate-500">No payouts recorded yet. When the admin pays you, it will appear here with the method and transaction reference.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(payoutData.payouts || []).map((p) => (
+                    <div key={p._id} className="rounded-xl border border-slate-100 px-4 py-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-800">৳{Number(p.netAmount).toFixed(2)} <span className="font-normal text-slate-500">net (gross ৳{Number(p.grossAmount).toFixed(2)} − commission ৳{Number(p.commissionAmount).toFixed(2)})</span></p>
+                          <p className="text-xs text-slate-500">
+                            {p.method} {p.transactionRef ? `· Ref: ${p.transactionRef}` : '· No transaction reference yet'} · {p.orders?.length || 0} order(s) · {new Date(p.requestedAt || p.createdAt).toLocaleDateString()}
+                            {p.paidAt ? ` · Paid ${new Date(p.paidAt).toLocaleDateString()}` : ''}
+                          </p>
+                        </div>
+                        <span className={`rounded-full px-3 py-0.5 text-xs font-black uppercase ${p.status === 'paid' ? 'bg-green-100 text-green-700' : p.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                          {p.status}
+                        </span>
+                      </div>
+                      {p.notes && <p className="mt-1 text-xs text-slate-500">{p.notes}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -552,7 +701,7 @@ export default function SellerDashboard() {
 
               <div className="md:col-span-2 flex gap-3">
                 <button type="submit" disabled={submitting}
-                  className="rounded-xl bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-60">
+                  className="rounded-xl bg-mango-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-mango-600 disabled:opacity-60">
                   {submitting ? 'Saving...' : (editingId ? 'Save Changes' : 'Submit Product')}
                 </button>
               </div>
@@ -565,7 +714,7 @@ export default function SellerDashboard() {
           <div className="space-y-6 pt-6">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-400 text-xl shadow-sm">⚡</div>
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-mango-500 text-xl shadow-sm">⚡</div>
                 <div>
                   <h2 className="text-xl font-bold">Apply for Flash Sale</h2>
                   <p className="text-xs text-slate-500">Submit your product for a time-limited flash deal. Admin will review & activate it.</p>
@@ -574,7 +723,7 @@ export default function SellerDashboard() {
 
               {flashMsg && (
                 <div className={`mb-4 rounded-xl px-4 py-3 text-sm ${
-                  flashMsg.startsWith('✅') ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-orange-50 text-orange-700 border border-orange-200'
+                  flashMsg.startsWith('✅') ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-mango-50 text-mango-700 border border-mango-100'
                 }`}>
                   {flashMsg} <button className="ml-3 opacity-60 hover:opacity-100" onClick={() => setFlashMsg('')}>✕</button>
                 </div>
@@ -624,6 +773,15 @@ export default function SellerDashboard() {
                     onChange={(e) => setFF('proposedEndAt', e.target.value)} required />
                 </div>
 
+                {/* Phase 4 — optional per-customer purchase limit. */}
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-slate-700">Per-customer limit (optional)</label>
+                  <input className="input" type="number" min="1" placeholder="e.g. 2 — blank means no limit"
+                    value={flashForm.perUserLimit || ''}
+                    onChange={(e) => setFF('perUserLimit', e.target.value)} />
+                  <p className="mt-1 text-[11px] text-slate-400">Max units one buyer can buy at the flash sale price.</p>
+                </div>
+
                 <div className="md:col-span-2">
                   <label className="mb-1 block text-sm font-medium text-slate-700">Note to Admin (optional)</label>
                   <textarea className="input min-h-[80px]" value={flashForm.sellerNote} onChange={(e) => setFF('sellerNote', e.target.value)} />
@@ -631,7 +789,7 @@ export default function SellerDashboard() {
 
                 <div className="md:col-span-2">
                   <button type="submit" disabled={flashSubmitting}
-                    className="rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-6 py-2.5 text-sm font-bold text-white shadow hover:from-orange-600 hover:to-amber-600 disabled:opacity-60">
+                    className="rounded-xl bg-mango-500 px-6 py-2.5 text-sm font-bold text-white shadow hover:bg-mango-600 disabled:opacity-60">
                     {flashSubmitting ? 'Submitting...' : '⚡ Submit Flash Sale Application'}
                   </button>
                 </div>
@@ -751,7 +909,7 @@ export default function SellerDashboard() {
                 </div>
               </div>
 
-              <button type="submit" disabled={kycSubmitting} className="mt-4 w-fit rounded-xl bg-indigo-600 px-6 py-2.5 font-bold text-white transition hover:bg-indigo-700 disabled:opacity-50">
+              <button type="submit" disabled={kycSubmitting} className="mt-4 w-fit rounded-xl bg-brand-700 px-6 py-2.5 font-bold text-white transition hover:bg-brand-800 disabled:opacity-50">
                 {kycSubmitting ? 'Saving...' : 'Save Store & KYC Info'}
               </button>
             </form>
@@ -806,7 +964,7 @@ function TextArea({ label, className = '', onChange, ...props }) {
 
 const COURIERS = ['Pathao', 'Steadfast', 'RedX', 'eCourier', 'Sundarban', 'SA Paribahan', 'Janani', 'Other'];
 
-function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate }) {
+function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate, onFraudUpdate }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState(o.status || 'pending');
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -855,10 +1013,11 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
           {o.customer?.name || 'Customer'} · <span className="text-xs font-normal text-slate-400">{new Date(o.createdAt).toLocaleDateString()}</span>
         </span>
         <div className="flex items-center gap-3">
-          <span className="font-black text-orange-600">৳{Number(o.myRevenue || 0).toFixed(0)}</span>
+          <span className="font-black text-mango-600">৳{Number(o.myRevenue || 0).toFixed(0)}</span>
           <span className={`rounded-full px-3 py-0.5 text-xs font-black uppercase tracking-wider ${statusColor[o.status] || 'bg-slate-100 text-slate-600'}`}>
             {o.status}
           </span>
+          <FraudBadge fraudCheck={o.fraudCheck} />
           <span className="text-slate-400 text-xs">{open ? '▲ Hide' : '▼ Manage'}</span>
         </div>
       </button>
@@ -879,12 +1038,41 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
                   </li>
                 ))}
               </ul>
+              {/* Earnings split — your items only, never the full order total */}
+              <div className="mt-2 space-y-1 border-t border-slate-100 pt-2">
+                <p className="flex justify-between text-xs text-slate-600">
+                  <span>Your gross</span>
+                  <span className="font-bold text-slate-800">৳{Number(o.gross ?? o.myRevenue ?? 0).toFixed(2)}</span>
+                </p>
+                <p className="flex justify-between text-xs text-slate-600">
+                  <span>Commission ({Number(o.commissionRate ?? 0)}%)</span>
+                  <span className="font-bold text-slate-800">− ৳{Number(o.commission ?? 0).toFixed(2)}</span>
+                </p>
+                <p className="flex justify-between text-xs text-slate-600">
+                  <span>Your net</span>
+                  <span className="font-black text-[#14532D]">৳{Number(o.net ?? o.myRevenue ?? 0).toFixed(2)}</span>
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {o.isPayoutEligible
+                    ? 'Counts toward your pending payout balance (delivered + paid).'
+                    : 'Not yet eligible for payout — an order counts once it is paid and delivered.'}
+                </p>
+              </div>
             </div>
           </div>
 
+          {/* Fraud check (seller only — never shown to buyers) */}
+          <FraudCheckDetail
+            fraudCheck={o.fraudCheck}
+            orderId={o._id}
+            token={token}
+            apiBase={apiBase}
+            onUpdated={(fc) => onFraudUpdate?.(o._id, fc)}
+          />
+
           {/* Status Progression Controls */}
-          <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-4">
-            <p className="text-xs font-black text-indigo-900 mb-2">⚡ Order Status Workflow</p>
+          <div className="rounded-2xl bg-brand-50/80 border border-brand-200 p-4">
+            <p className="text-xs font-black text-brand-700 mb-2">⚡ Order Status Workflow</p>
             
             {/* Quick Actions */}
             <div className="flex flex-wrap gap-2 mb-3">
@@ -893,7 +1081,7 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
                   type="button"
                   disabled={updatingStatus}
                   onClick={() => handleStatusChange('confirmed')}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+                  className="rounded-xl bg-brand-700 px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-brand-800 disabled:opacity-50"
                 >
                   ✅ Confirm Order
                 </button>
@@ -943,10 +1131,10 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
             </div>
 
             {/* Custom status selector */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-indigo-100">
-              <span className="text-[11px] font-bold text-indigo-700">Set Custom Status:</span>
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-brand-100">
+              <span className="text-[11px] font-bold text-brand-700">Set Custom Status:</span>
               <select
-                className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none"
+                className="rounded-xl border border-brand-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
               >
@@ -966,12 +1154,12 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
           </div>
 
           {/* Tracking form */}
-          <div className="rounded-2xl bg-orange-50/80 border border-orange-200 p-4">
-            <p className="mb-2 text-xs font-black text-orange-800">🚚 Courier Tracking Waybill</p>
+          <div className="rounded-2xl bg-mango-50/80 border border-mango-100 p-4">
+            <p className="mb-2 text-xs font-black text-mango-700">🚚 Courier Tracking Waybill</p>
             <div className="grid gap-2 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">Courier Service</label>
-                <select className="w-full rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs outline-none" value={tracking.courierService}
+                <select className="w-full rounded-xl border border-mango-100 bg-white px-3 py-2 text-xs outline-none" value={tracking.courierService}
                   onChange={(e) => setTracking((t) => ({ ...t, courierService: e.target.value }))}>
                   <option value="">Select courier</option>
                   {COURIERS.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -979,19 +1167,19 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">Parcel / Waybill ID</label>
-                <input className="w-full rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-mono outline-none" placeholder="e.g. PH-1234567"
+                <input className="w-full rounded-xl border border-mango-100 bg-white px-3 py-2 text-xs font-mono outline-none" placeholder="e.g. PH-1234567"
                   value={tracking.trackingId}
                   onChange={(e) => setTracking((t) => ({ ...t, trackingId: e.target.value }))} />
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">Tracking URL (optional)</label>
-                <input className="w-full rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs outline-none" placeholder="https://steadfast.com.bd/track?id=..."
+                <input className="w-full rounded-xl border border-mango-100 bg-white px-3 py-2 text-xs outline-none" placeholder="https://steadfast.com.bd/track?id=..."
                   value={tracking.trackingUrl}
                   onChange={(e) => setTracking((t) => ({ ...t, trackingUrl: e.target.value }))} />
               </div>
             </div>
             <button onClick={saveTracking} disabled={saving || !tracking.trackingId}
-              className="mt-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-90 disabled:opacity-50">
+              className="mt-3 rounded-xl bg-brand-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-90 disabled:opacity-50">
               {saving ? 'Saving...' : '💾 Save Tracking'}
             </button>
             {tracking.trackingId && (
@@ -1005,7 +1193,7 @@ function OrderRow({ order: o, token, apiBase, statusColor, onMsg, onStatusUpdate
               href={`/invoice/${o._id}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-100 transition"
             >
               <span>📄</span>
               <span>View / Print Customer Invoice</span>

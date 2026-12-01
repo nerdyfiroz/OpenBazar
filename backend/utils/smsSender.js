@@ -1,18 +1,24 @@
 /**
  * smsSender.js
  *
- * Internal & Free SMS utility for OpenBazar Mobile Verification.
- * Supports:
- *   1. Free Mobile Verification Assistant (Console / Sandbox Mode - 100% Free Zero-Cost)
- *   2. Firebase Auth Phone SMS (10,000 Free SMS/month on Firebase Spark plan)
- *   3. Twilio SMS
+ * SMS utility for OpenBazar Mobile Verification.
+ * Supported real gateways only:
+ *   1. Greenweb BD Gateway (GREENWEB_API_TOKEN)
+ *   2. BulkSMSBD (BULKSMSBD_API_KEY)
+ *   3. Twilio SMS (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)
+ *
+ * There is intentionally NO console-log / "free" provider: logging an OTP
+ * to the server console leaks live verification codes to anyone who can
+ * read the logs, and reporting success without delivery is dishonest.
+ * If no gateway is configured, sending fails closed and the caller must
+ * surface the failure to the client instead of reporting success.
  *
  * Env vars:
- *   SMS_PROVIDER — 'free' | 'console' (default) | 'firebase' | 'twilio'
- *   SMS_FROM     — Sender number / alphanumeric ID
+ *   SMS_PROVIDER — 'greenweb' | 'bulksmsbd' | 'twilio' (unset = not configured)
+ *   SMS_FROM     — Sender number / alphanumeric ID (Twilio)
  */
 
-const SMS_PROVIDER = (process.env.SMS_PROVIDER || 'free').toLowerCase();
+const SMS_PROVIDER = (process.env.SMS_PROVIDER || '').toLowerCase();
 
 /**
  * Normalise a Bangladesh mobile number to E.164 format.
@@ -37,6 +43,9 @@ function isValidBdPhone(phone) {
 
 /**
  * Send an SMS via the configured provider.
+ * Returns { success: true } on delivery, or
+ * { success: false, error } when no gateway is configured or delivery fails.
+ * Never logs the message body (it contains the OTP).
  * @param {string} to        – normalised E.164 phone number
  * @param {string} message   – SMS body text
  */
@@ -46,12 +55,14 @@ async function sendSmsViaProvider(to, message, rawPhone) {
   // 1. Greenweb BD Gateway (Very cheap BD SMS Gateway)
   if (provider === 'greenweb' || process.env.GREENWEB_API_TOKEN) {
     const token = process.env.GREENWEB_API_TOKEN;
-    if (token) {
+    if (!token) return { success: false, error: 'SMS provider not configured' };
+    try {
       const url = `https://api.greenweb.com.bd/api.php?token=${encodeURIComponent(token)}&to=${encodeURIComponent(rawPhone)}&message=${encodeURIComponent(message)}`;
       const res = await fetch(url);
-      const text = await res.text();
-      console.log(`[Greenweb SMS] Sent to ${rawPhone}: ${text}`);
-      return;
+      if (!res.ok) return { success: false, error: 'SMS delivery failed' };
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: 'SMS delivery failed' };
     }
   }
 
@@ -59,30 +70,48 @@ async function sendSmsViaProvider(to, message, rawPhone) {
   if (provider === 'bulksmsbd' || process.env.BULKSMSBD_API_KEY) {
     const apiKey = process.env.BULKSMSBD_API_KEY;
     const senderId = process.env.BULKSMSBD_SENDER_ID || '8809612737373';
-    if (apiKey) {
+    if (!apiKey) return { success: false, error: 'SMS provider not configured' };
+    try {
       const url = `http://bulksmsbd.net/api/smsapi?api_key=${encodeURIComponent(apiKey)}&type=text&number=${encodeURIComponent(rawPhone)}&senderid=${encodeURIComponent(senderId)}&message=${encodeURIComponent(message)}`;
       const res = await fetch(url);
-      const text = await res.text();
-      console.log(`[BulkSMS BD] Sent to ${rawPhone}: ${text}`);
-      return;
+      if (!res.ok) return { success: false, error: 'SMS delivery failed' };
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: 'SMS delivery failed' };
     }
   }
 
   // 3. Twilio Gateway
   if (provider === 'twilio' || (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN)) {
-    const twilio = require('twilio');
-    const client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-    await client.messages.create({ body: message, from: process.env.SMS_FROM, to });
-    console.log(`[Twilio SMS] Sent to ${to}`);
-    return;
+    if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN || !process.env.SMS_FROM) {
+      return { success: false, error: 'SMS provider not configured' };
+    }
+    let twilio;
+    try {
+      twilio = require('twilio');
+    } catch (err) {
+      // `twilio` is not a declared dependency; fail closed instead of crashing.
+      return { success: false, error: 'SMS provider not configured' };
+    }
+    try {
+      const client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+      await client.messages.create({ body: message, from: process.env.SMS_FROM, to });
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: 'SMS delivery failed' };
+    }
   }
 
-  // 4. Default Console Log (When no gateway API key is configured in env)
-  console.log(`\n📱 [SMS GATEWAY LOG] To: ${to} (${rawPhone})\n   Message: ${message}\n`);
+  // No gateway configured (or unknown SMS_PROVIDER): fail closed.
+  // Do NOT log the OTP and do NOT pretend the SMS was sent.
+  return { success: false, error: 'SMS provider not configured' };
 }
 
 /**
- * Send a phone OTP with Free Tool assistance.
+ * Send a phone OTP via a real SMS gateway.
+ * Returns { success: true, normalized, maskedPhone } on delivery, or
+ * { success: false, error } when delivery did not happen. Throws only on
+ * an invalid phone number. Never logs the OTP.
  * @param {string} phone  – raw Bangladesh phone (01XXXXXXXXX)
  * @param {string} otp    – 6-digit OTP string
  */
@@ -94,13 +123,16 @@ async function sendPhoneOtp(phone, otp) {
   const maskedPhone = `+880••••••${phone.slice(-2)}`;
   const message = `Your OpenBazar verification code is: ${otp}. Valid for 10 minutes. Do not share it.`;
 
-  await sendSmsViaProvider(normalized, message, phone);
+  const result = await sendSmsViaProvider(normalized, message, phone);
+  if (!result.success) {
+    return { success: false, error: result.error || 'SMS delivery failed', normalized, maskedPhone };
+  }
 
   return {
+    success: true,
     normalized,
     maskedPhone
   };
 }
 
 module.exports = { sendPhoneOtp, normalizeBdPhone, isValidBdPhone, SMS_PROVIDER };
-

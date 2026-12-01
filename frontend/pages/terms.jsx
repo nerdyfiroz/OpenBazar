@@ -102,7 +102,7 @@ export default function Terms() {
 
           <section>
             <h2 className="text-lg font-bold text-slate-800">11. Contact</h2>
-            <p className="mt-2">For any questions regarding these Terms, contact us at <Link href="mailto:support@openbazar.com.bd" className="text-orange-500 hover:underline">support@openbazar.com.bd</Link>.</p>
+            <p className="mt-2">For any questions regarding these Terms, contact us at <Link href="mailto:support@openbazar.com.bd" className="text-mango-600 hover:underline">support@openbazar.com.bd</Link>.</p>
           </section>
         </div>
       </main>

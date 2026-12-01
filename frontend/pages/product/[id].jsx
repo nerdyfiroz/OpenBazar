@@ -9,6 +9,10 @@ import VerifiedBadge from '../../components/VerifiedBadge';
 import SmartImage from '../../components/SmartImage';
 import SEO from '../../components/SEO';
 import { getApiBase } from '../../utils/apiBase';
+import { DELIVERY_SUMMARY } from '../../utils/delivery';
+import { isSaleActive, effectivePriceOf } from '../../utils/price';
+import FlashSaleCountdown from '../../components/FlashSaleCountdown';
+import { getLang, t } from '../../utils/i18n';
 
 const API_BASE = getApiBase();
 
@@ -53,12 +57,27 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
   const [reviewMessage, setReviewMessage] = useState('');
   const [showShareNotification, setShowShareNotification] = useState(false);
 
+  // Phase 4 — this seller's collectible vouchers (collect from here).
+  const [sellerVouchers, setSellerVouchers] = useState([]);
+  const [voucherMsg, setVoucherMsg] = useState('');
+  useEffect(() => {
+    const sellerId = product?.seller?._id || product?.seller;
+    if (!sellerId || typeof sellerId !== 'string') return;
+    fetch(`${API_BASE}/coupons/voucher-centre?seller=${sellerId}&kind=seller`)
+      .then((r) => r.json())
+      .then((data) => setSellerVouchers(Array.isArray(data) ? data : []))
+      .catch(() => setSellerVouchers([]));
+  }, [product?.seller?._id]);
+
+
   // Variant selections
   const [selectedColor, setSelectedColor] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedWeight, setSelectedWeight] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [addedSuccess, setAddedSuccess] = useState(false);
+  const [lang, setLangState] = useState('en');
+  useEffect(() => { setLangState(getLang()); }, []);
 
   const inWishlist = useMemo(() => wishlist.some((w) => w._id === id), [wishlist, id]);
 
@@ -124,8 +143,11 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
   const sizes = product?.sizes?.filter(Boolean) || [];
   const weightPrices = Array.isArray(product?.weightPrices) ? product.weightPrices : [];
 
-  // Determine effective unit price based on weight selection
-  const basePrice = Number(product?.discountPrice ?? product?.price ?? 0);
+  // Determine effective unit price based on weight selection.
+  // Phase 4 — basePrice goes through the sale-window helper: after
+  // saleEndAt the sale price is gone and the base price applies.
+  const basePrice = Number(effectivePriceOf(product));
+  const saleActive = isSaleActive(product);
   const effectivePrice = useMemo(() => {
     if (selectedWeight && weightPrices.length > 0) {
       const match = weightPrices.find((w) => w.weight === selectedWeight);
@@ -143,9 +165,22 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
   const isOutOfStock = stockLeft <= 0;
   const maxQty = Math.min(stockLeft, 10);
 
+  // Never invent a rating: no reviews means no stars and no number.
+  const hasReviews = Number(product?.numReviews || 0) > 0;
+  const displayRating = hasReviews ? Number(product.rating || 0) : 0;
+
+  // Phase 2: when variants exist, one must be chosen before Add to Bag /
+  // Buy Now. The chosen variant is recorded on the cart line (spread
+  // below) and is part of the cartKey in StoreProvider, so different
+  // variants stay separate lines.
+  const missingVariant =
+    (colors.length > 0 && !selectedColor) ||
+    (sizes.length > 0 && !selectedSize) ||
+    (weightPrices.length > 0 && !selectedWeight);
+
   const handleAddToCart = (buyNow = false) => {
-    if (!product || isOutOfStock) return;
-    
+    if (!product || isOutOfStock || missingVariant) return;
+
     addToCart({
       ...product,
       selectedColor,
@@ -179,14 +214,44 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
   const description = product?.description
     ? String(product.description).slice(0, 160)
     : 'Shop genuine products with verified seller protection, cash on delivery, and express shipping in Bangladesh.';
-  const ogImage = resolveImageSrc(images?.[0]);
+  // og:image is the product's first photo only — never the logo or the
+  // placeholder (SEO noDefaultImage omits the tag when there is no photo).
+  const ogImage = images?.[0] ? resolveImageSrc(images[0]) : '';
+
+  // Product JSON-LD (same jsonLd prop pattern as category.jsx's
+  // BreadcrumbList). aggregateRating is emitted ONLY when there are
+  // reviews — a product with no reviews gets no rating at all, never a
+  // default. Price is the base selling price (discountPrice ?? price),
+  // not a variant-selected price.
+  const productJsonLd = product ? {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name,
+    ...(ogImage ? { image: ogImage } : {}),
+    ...(product.description ? { description: String(product.description).slice(0, 500) } : {}),
+    ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
+    offers: {
+      '@type': 'Offer',
+      priceCurrency: 'BDT',
+      price: basePrice,
+      availability: isOutOfStock ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+      url: canonical
+    },
+    ...(hasReviews ? {
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: Number(product.rating || 0),
+        reviewCount: Number(product.numReviews || 0)
+      }
+    } : {})
+  } : null;
 
   if (!product) {
     return (
       <MarketplaceLayout>
         <SEO title="Loading product" description="Loading product details on OpenBazar." canonical={`${siteUrl}/product/${id || ''}`} noindex />
         <main className="mx-auto max-w-7xl px-4 py-16 text-center">
-          <div className="mx-auto h-12 w-12 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin mb-4" />
+          <div className="mx-auto h-12 w-12 rounded-full border-4 border-brand-700 border-t-transparent animate-spin mb-4" />
           <p className="text-sm font-bold text-slate-500">Loading product experience...</p>
         </main>
       </MarketplaceLayout>
@@ -199,19 +264,21 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
         title={title}
         description={description}
         canonical={canonical}
-        image={ogImage}
+        image={ogImage || undefined}
         type="product"
+        noDefaultImage
+        jsonLd={productJsonLd}
       />
 
-      <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 md:px-6">
+      <main className="mx-auto max-w-7xl space-y-8 px-4 pt-6 pb-32 md:px-6 md:pb-6">
 
         {/* ── Breadcrumb Bar ── */}
         <nav className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-          <Link href="/" className="hover:text-indigo-600 transition">Home</Link>
+          <Link href="/" className="hover:text-mango-600 transition">{t('home', lang)}</Link>
           <span>/</span>
           {product.category && (
             <>
-              <Link href={`/category?category=${encodeURIComponent(product.category)}`} className="hover:text-indigo-600 transition">
+              <Link href={`/category?category=${encodeURIComponent(product.category)}`} className="hover:text-mango-600 transition">
                 {product.category}
               </Link>
               <span>/</span>
@@ -238,9 +305,9 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
 
               {/* Discount Tag Overlay */}
               {hasDiscount && (
-                <div className="absolute left-4 top-4 z-10 flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-3 py-1.5 text-xs font-black text-white shadow-md shadow-rose-500/25">
+                <div className="absolute left-4 top-4 z-10 flex items-center gap-1 rounded-full bg-mango-500 px-3 py-1.5 text-xs font-black text-white shadow-md shadow-mango-500/25">
                   <span>🔥</span>
-                  <span>SAVE {discountPercent}%</span>
+                  <span>{t('save', lang)} {discountPercent}%</span>
                 </div>
               )}
 
@@ -262,7 +329,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 <button
                   type="button"
                   onClick={shareProduct}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-600 backdrop-blur-md shadow-md hover:bg-white hover:text-indigo-600 hover:scale-110 transition"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-600 backdrop-blur-md shadow-md hover:bg-white hover:text-mango-600 hover:scale-110 transition"
                   title="Share product link"
                 >
                   <span>↗</span>
@@ -286,8 +353,8 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                     onClick={() => setActiveImage(idx)}
                     className={`relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl border-2 bg-white transition-all ${
                       activeImage === idx
-                        ? 'border-indigo-600 shadow-md shadow-indigo-500/20 scale-105'
-                        : 'border-slate-200/80 hover:border-indigo-300 opacity-80 hover:opacity-100'
+                        ? 'border-brand-700 shadow-md shadow-brand-700/20 scale-105'
+                        : 'border-slate-200/80 hover:border-brand-500 opacity-80 hover:opacity-100'
                     }`}
                   >
                     <SmartImage
@@ -310,7 +377,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
               {/* Header Details */}
               <div>
                 <div className="flex items-center gap-2 mb-2">
-                  <span className="rounded-full bg-indigo-50 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-indigo-600">
+                  <span className="rounded-full bg-brand-50 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-brand-700">
                     {product.category || 'Marketplace Item'}
                   </span>
                   {product.brand && (
@@ -324,24 +391,35 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                   {product.name}
                 </h1>
 
-                {/* Rating summary */}
+                {/* Rating summary — "No reviews yet" when there are none */}
                 <div className="mt-2.5 flex items-center gap-3 text-xs">
-                  <div className="flex items-center gap-1 text-amber-400">
-                    {'★'.repeat(Math.round(product.rating || 5))}
-                  </div>
-                  <span className="font-extrabold text-slate-800">{Number(product.rating || 4.5).toFixed(1)}</span>
-                  <span className="text-slate-400">({product.numReviews || 0} customer reviews)</span>
+                  {hasReviews ? (
+                    <>
+                      <div className="flex items-center gap-1 text-amber-400">
+                        {'★'.repeat(Math.round(displayRating))}
+                      </div>
+                      <span className="font-extrabold text-slate-800">{displayRating.toFixed(1)}</span>
+                      <span className="text-slate-400">({product.numReviews} {t('customerReviews', lang)})</span>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1 text-slate-300">
+                        {'☆☆☆☆☆'}
+                      </div>
+                      <span className="font-semibold text-slate-500">{t('noReviewsYet', lang)}</span>
+                    </>
+                  )}
                   {product.soldCount > 0 && (
                     <>
                       <span className="text-slate-300">·</span>
-                      <span className="text-emerald-600 font-bold">🔥 {product.soldCount} sold</span>
+                      <span className="text-emerald-600 font-bold">🔥 {product.soldCount} {t('sold', lang)}</span>
                     </>
                   )}
                 </div>
               </div>
 
               {/* Price & Savings Block */}
-              <div className="rounded-2xl bg-gradient-to-br from-slate-50 to-indigo-50/30 p-4 border border-slate-100">
+              <div className="rounded-2xl bg-slate-50 p-4 border border-slate-100">
                 <div className="flex items-baseline gap-3">
                   <span className="text-3xl md:text-4xl font-black text-slate-900">
                     ৳{effectivePrice.toFixed(0)}
@@ -353,7 +431,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                   )}
                   {hasDiscount && (
                     <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-emerald-800">
-                      Save ৳{savingsAmount.toFixed(0)}
+                      {t('save', lang)} ৳{savingsAmount.toFixed(0)}
                     </span>
                   )}
                 </div>
@@ -362,19 +440,93 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 <div className="mt-2.5 flex items-center gap-2 text-xs">
                   {isOutOfStock ? (
                     <span className="inline-flex items-center gap-1 font-bold text-rose-600">
-                      <span>✕</span> Out of Stock
+                      <span>✕</span> {t('outOfStock', lang)}
                     </span>
                   ) : stockLeft <= 5 ? (
                     <span className="inline-flex items-center gap-1 font-bold text-amber-600">
-                      <span>⚡</span> Only {stockLeft} units left in stock — order soon!
+                      <span>⚡</span> {t('onlyLeft', lang, { n: stockLeft })}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
-                      <span>✓</span> In Stock & Ready to Ship
+                      <span>✓</span> {t('inStock', lang)}
+                    </span>
+                  )}
+                  {/* Phase 4 — real stock remaining on flash-sale items */}
+                  {saleActive && stockLeft > 5 && stockLeft < 9999 && (
+                    <span className="inline-flex items-center gap-1 font-bold text-slate-500">
+                      {stockLeft} left in stock
                     </span>
                   )}
                 </div>
+
+                {/* Phase 4 — live flash-sale countdown + per-user limit */}
+                {saleActive && product.saleEndAt && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <FlashSaleCountdown endsAt={product.saleEndAt} />
+                    {Number(product.flashSalePerUserLimit || 0) > 0 && (
+                      <span className="text-xs font-bold text-slate-500">
+                        Limit {product.flashSalePerUserLimit} per customer at this price
+                      </span>
+                    )}
+                  </div>
+                )}
+                {saleActive && !product.saleEndAt && (
+                  <p className="mt-2 text-xs font-bold text-mango-600">⚡ Flash sale — limited time price</p>
+                )}
+
+                {/* Phase 4 — OpenBazar Choice. Fast delivery is promised
+                    ONLY where choiceFastDelivery is true. */}
+                {product.isChoice && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-700 px-2.5 py-1 text-[11px] font-black text-white">
+                      ✓ OpenBazar Choice
+                    </span>
+                    {product.choiceFastDelivery ? (
+                      <span className="text-xs font-bold text-brand-700">🚚 Delivery in 1–3 days</span>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-500">Standard delivery — 1–3 day delivery is not promised for this item</span>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Phase 4 — collect this seller's vouchers from this page */}
+              {sellerVouchers.length > 0 && (
+                <div className="rounded-2xl border border-brand-700/20 bg-brand-50 p-4">
+                  <p className="text-xs font-black text-brand-700">🎟️ Vouchers from this seller</p>
+                  <div className="mt-2 space-y-2">
+                    {sellerVouchers.map((v) => (
+                      <div key={v.code} className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-slate-700">
+                          <span className="font-mono font-black text-slate-900">{v.code}</span>
+                          {' — '}
+                          {v.type === 'percentage' ? `${v.value}% OFF` : `৳${v.value} OFF`}
+                          <span className="text-slate-400"> (seller items only)</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!token) { setVoucherMsg('Log in to collect vouchers.'); return; }
+                            try {
+                              const res = await fetch(`${API_BASE}/coupons/${v.code}/collect`, {
+                                method: 'POST',
+                                headers: { Authorization: `Bearer ${token}` }
+                              });
+                              const data = await res.json();
+                              setVoucherMsg(res.ok ? `${v.code} collected!` : (data.message || 'Could not collect'));
+                            } catch { setVoucherMsg('Could not collect voucher'); }
+                          }}
+                          className="shrink-0 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-800 transition"
+                        >
+                          Collect
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {voucherMsg && <p className="mt-2 text-xs font-bold text-brand-700">{voucherMsg}</p>}
+                  <p className="mt-2 text-[11px] text-slate-400">Seller vouchers discount only this seller&apos;s items. At most 1 seller voucher per order.</p>
+                </div>
+              )}
 
               {/* Variants Selector */}
               <div className="space-y-4 pt-1">
@@ -382,7 +534,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 {weightPrices.length > 0 && (
                   <div>
                     <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
-                      Weight Option: <span className="text-indigo-600">{selectedWeight || 'Select'}</span>
+                      {t('weightOption', lang)}: <span className="text-brand-700">{selectedWeight || t('chooseWeight', lang)}</span>
                     </label>
                     <div className="flex flex-wrap gap-2">
                       {weightPrices.map((item) => (
@@ -392,7 +544,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                           onClick={() => setSelectedWeight(item.weight)}
                           className={`rounded-xl border-2 px-3.5 py-2 text-xs font-bold transition-all ${
                             selectedWeight === item.weight
-                              ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                              ? 'border-brand-700 bg-brand-50 text-brand-700 shadow-sm'
                               : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                           }`}
                         >
@@ -408,7 +560,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 {colors.length > 0 && (
                   <div>
                     <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
-                      Color: <span className="text-indigo-600">{selectedColor || 'Choose a color'}</span>
+                      {t('colorLabel', lang)}: <span className="text-brand-700">{selectedColor || t('chooseColor', lang)}</span>
                     </label>
                     <div className="flex flex-wrap gap-2">
                       {colors.map((c) => (
@@ -418,7 +570,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                           onClick={() => setSelectedColor(c)}
                           className={`rounded-xl border-2 px-3.5 py-2 text-xs font-bold transition-all ${
                             selectedColor === c
-                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
+                              ? 'border-brand-700 bg-brand-700 text-white shadow-sm shadow-brand-700/20'
                               : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                           }`}
                         >
@@ -433,7 +585,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 {sizes.length > 0 && (
                   <div>
                     <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
-                      Size: <span className="text-indigo-600">{selectedSize || 'Choose a size'}</span>
+                      {t('sizeLabel', lang)}: <span className="text-brand-700">{selectedSize || t('chooseSize', lang)}</span>
                     </label>
                     <div className="flex flex-wrap gap-2">
                       {sizes.map((s) => (
@@ -443,7 +595,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                           onClick={() => setSelectedSize(s)}
                           className={`min-w-[44px] rounded-xl border-2 px-3 py-2 text-xs font-bold transition-all ${
                             selectedSize === s
-                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
+                              ? 'border-brand-700 bg-brand-700 text-white shadow-sm shadow-brand-700/20'
                               : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                           }`}
                         >
@@ -458,7 +610,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 {!isOutOfStock && (
                   <div>
                     <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
-                      Quantity
+                      {t('quantity', lang)}
                     </label>
                     <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 shadow-sm">
                       <button
@@ -489,25 +641,36 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
               <div className="pt-2 space-y-2.5">
                 {!isOutOfStock ? (
                   <>
+                    {missingVariant && (
+                      <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-700">
+                        ⚠️ {t('selectVariantFirst', lang)}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleAddToCart(false)}
+                      disabled={missingVariant}
                       className={`w-full flex items-center justify-center gap-2 rounded-2xl py-3.5 px-6 text-sm font-black transition-all duration-200 shadow-md ${
                         addedSuccess
                           ? 'bg-emerald-600 text-white shadow-emerald-500/30'
-                          : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white hover:shadow-lg hover:shadow-indigo-500/30 hover:scale-[1.01] active:scale-[0.99]'
+                          : missingVariant
+                            ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                            : 'bg-mango-500 text-white hover:bg-mango-600 hover:shadow-lg hover:shadow-mango-500/30 hover:scale-[1.01] active:scale-[0.99]'
                       }`}
                     >
                       <span>{addedSuccess ? '✓' : '🛒'}</span>
-                      <span>{addedSuccess ? 'Added to Bag!' : 'Add to Shopping Bag'}</span>
+                      <span>{addedSuccess ? 'Added to Bag!' : t('addToBag', lang)}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleAddToCart(true)}
-                      className="w-full flex items-center justify-center gap-2 rounded-2xl bg-slate-950 py-3.5 px-6 text-sm font-black text-white hover:bg-slate-800 active:scale-[0.99] transition duration-200 shadow-sm"
+                      disabled={missingVariant}
+                      className={`w-full flex items-center justify-center gap-2 rounded-2xl py-3.5 px-6 text-sm font-black text-white active:scale-[0.99] transition duration-200 shadow-sm ${
+                        missingVariant ? 'bg-slate-400 cursor-not-allowed' : 'bg-slate-950 hover:bg-slate-800'
+                      }`}
                     >
-                      <span>⚡ Buy Now with 1-Click</span>
+                      <span>⚡ {t('buyNow', lang)}</span>
                     </button>
                   </>
                 ) : (
@@ -515,7 +678,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                     disabled
                     className="w-full rounded-2xl bg-slate-200 py-3.5 text-sm font-bold text-slate-400 cursor-not-allowed"
                   >
-                    Out of Stock
+                    {t('outOfStock', lang)}
                   </button>
                 )}
               </div>
@@ -525,43 +688,43 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                 <div className="flex items-start gap-2.5">
                   <span className="text-base">🚚</span>
                   <div>
-                    <p className="font-extrabold text-slate-800">Nationwide Express Delivery</p>
-                    <p className="text-slate-500">Dhaka: ৳70 (24h) · Outside: ৳120 (48-72h) · <strong>Free on 4+ items</strong></p>
+                    <p className="font-extrabold text-slate-800">Delivery Across Bangladesh</p>
+                    <p className="text-slate-500">{DELIVERY_SUMMARY}</p>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-2.5">
                   <span className="text-base">🛡️</span>
                   <div>
-                    <p className="font-extrabold text-slate-800">100% Genuine Guaranteed</p>
-                    <p className="text-slate-500">Direct from verified marketplace merchant with 3-day easy replacement.</p>
+                    <p className="font-extrabold text-slate-800">{t('genuineProducts', lang)}</p>
+                    <p className="text-slate-500">Sold by a verified seller. 7-day returns on eligible items.</p>
                   </div>
                 </div>
               </div>
 
               {/* Seller Profile Card */}
               {product.seller && (
-                <div className="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50/60 to-blue-50/40 p-4 flex items-center justify-between gap-3">
+                <div className="rounded-2xl border border-brand-100 bg-brand-50 p-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-11 w-11 rounded-full bg-indigo-600 flex items-center justify-center text-white font-black text-sm shadow-sm">
+                    <div className="h-11 w-11 rounded-full bg-brand-700 flex items-center justify-center text-white font-black text-sm shadow-sm">
                       {(product.seller?.sellerApplication?.storeName || product.seller?.name || 'S')[0].toUpperCase()}
                     </div>
                     <div>
                       <div className="flex items-center gap-1 font-bold text-xs text-slate-900">
                         <span>{product.seller?.sellerApplication?.storeName || product.seller?.name || 'Verified Seller'}</span>
                         {(product.seller?.isSellerVerifiedBadge || product.seller?.isVerified) && (
-                          <VerifiedBadge className="h-3.5 w-3.5 inline text-indigo-600" />
+                          <VerifiedBadge className="h-3.5 w-3.5 inline text-brand-700" />
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500">⭐ Top Merchant · Fast Dispatch</p>
+                      <p className="text-[11px] text-slate-500">{t('verifiedSeller', lang)}</p>
                     </div>
                   </div>
 
                   <Link
                     href={`/seller/${product.seller?._id || product.seller}`}
-                    className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-50 transition"
+                    className="rounded-xl border border-brand-200 bg-white px-3 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-50 transition"
                   >
-                    View Store
+                    {t('viewStore', lang)}
                   </Link>
                 </div>
               )}
@@ -573,7 +736,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
         {/* ── Product Specifications & Description ── */}
         <section className="rounded-3xl border border-slate-200/90 bg-white p-6 md:p-8 shadow-sm space-y-6">
           <div>
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">Product Overview & Specs</h2>
+            <h2 className="text-xl font-black text-slate-900 tracking-tight">{t('productOverview', lang)}</h2>
             <div className="mt-4 prose max-w-none text-slate-600 text-sm leading-relaxed whitespace-pre-line">
               {product.description || 'No detailed description available.'}
             </div>
@@ -582,7 +745,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
           {product.specifications && (
             <div className="border-t border-slate-100 pt-6">
               <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-800 mb-3">
-                Technical Specifications
+                {t('techSpecs', lang)}
               </h3>
               <div className="rounded-2xl bg-slate-50 p-4 text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed">
                 {product.specifications}
@@ -595,20 +758,29 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
         <section className="rounded-3xl border border-slate-200/90 bg-white p-6 md:p-8 shadow-sm space-y-6">
           <div className="flex items-center justify-between flex-wrap gap-4 border-b border-slate-100 pb-5">
             <div>
-              <h2 className="text-xl font-black text-slate-900">Verified Customer Reviews</h2>
+              <h2 className="text-xl font-black text-slate-900">{t('verifiedReviews', lang)}</h2>
               <p className="text-xs text-slate-500 mt-0.5">Real feedback from verified shoppers</p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-2xl font-black text-slate-900">{Number(product.rating || 4.5).toFixed(1)}</span>
-              <div className="text-amber-400 text-sm">{'★'.repeat(Math.round(product.rating || 5))}</div>
-              <span className="text-xs text-slate-400 font-semibold">({product.numReviews || 0} reviews)</span>
+              {hasReviews ? (
+                <>
+                  <span className="text-2xl font-black text-slate-900">{displayRating.toFixed(1)}</span>
+                  <div className="text-amber-400 text-sm">{'★'.repeat(Math.round(displayRating))}</div>
+                  <span className="text-xs text-slate-400 font-semibold">({product.numReviews} reviews)</span>
+                </>
+              ) : (
+                <>
+                  <div className="text-slate-300 text-sm">{'☆☆☆☆☆'}</div>
+                  <span className="text-xs text-slate-500 font-semibold">{t('noReviewsYet', lang)}</span>
+                </>
+              )}
             </div>
           </div>
 
           {/* Write a review form */}
           <form onSubmit={submitReview} className="rounded-2xl bg-slate-50/80 p-5 border border-slate-200/70 space-y-4">
             <div>
-              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800 mb-2">Your Rating</p>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800 mb-2">{t('yourRating', lang)}</p>
               <StarRatingInput
                 value={Number(token ? reviewForm.rating : guestReviewForm.rating)}
                 onChange={(v) => token
@@ -620,21 +792,21 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
             {!token && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <input
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-indigo-500"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-mango-500"
                   placeholder="Your Name"
                   value={guestReviewForm.name}
                   onChange={(e) => setGuestReviewForm((p) => ({ ...p, name: e.target.value }))}
                   required
                 />
                 <input
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-indigo-500"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-mango-500"
                   placeholder="Order ID"
                   value={guestReviewForm.orderId}
                   onChange={(e) => setGuestReviewForm((p) => ({ ...p, orderId: e.target.value }))}
                   required
                 />
                 <input
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-indigo-500"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-mango-500"
                   type="email"
                   placeholder="Email Address"
                   value={guestReviewForm.email}
@@ -642,16 +814,17 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                   required
                 />
                 <input
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-indigo-500"
-                  placeholder="Phone Number (Optional)"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-mango-500"
+                  placeholder="Phone Number"
                   value={guestReviewForm.phone}
                   onChange={(e) => setGuestReviewForm((p) => ({ ...p, phone: e.target.value }))}
+                  required
                 />
               </div>
             )}
 
             <textarea
-              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs outline-none focus:border-indigo-500 min-h-[90px]"
+              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs outline-none focus:border-mango-500 min-h-[90px]"
               value={token ? reviewForm.comment : guestReviewForm.comment}
               onChange={(e) => token
                 ? setReviewForm((p) => ({ ...p, comment: e.target.value }))
@@ -663,9 +836,9 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
             <div className="flex items-center gap-3">
               <button
                 type="submit"
-                className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow hover:from-blue-700 hover:to-indigo-700 transition"
+                className="rounded-xl bg-mango-500 px-5 py-2.5 text-xs font-bold text-white shadow hover:bg-mango-600 transition"
               >
-                Post Review
+                {t('postReview', lang)}
               </button>
               {reviewMessage && (
                 <p className="text-xs font-semibold text-emerald-600">{reviewMessage}</p>
@@ -685,9 +858,11 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="font-extrabold text-xs text-slate-900">{rev.name || 'Verified Buyer'}</span>
-                      <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                        ✓ Verified Purchase
-                      </span>
+                      {rev.verified && (
+                        <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          ✓ Verified Purchase
+                        </span>
+                      )}
                     </div>
                     <span className="text-[11px] text-slate-400">
                       {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : ''}
@@ -710,7 +885,7 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
         {/* ── Related Recommendations ── */}
         {related.length > 0 && (
           <section className="space-y-4">
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">You May Also Like</h2>
+            <h2 className="text-xl font-black text-slate-900 tracking-tight">{t('youMayAlsoLike', lang)}</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {related.map((item) => <ProductCard key={item._id} product={item} />)}
             </div>
@@ -720,10 +895,15 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
       </main>
 
       {/* ── Floating Mobile Sticky Buy Bar ── */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-md p-3 shadow-2xl md:hidden">
+      {/* Phase 2: the sticky bar no longer covers the mobile bottom nav.
+          The nav is z-50 in MarketplaceLayout (this bar stays z-40) AND
+          the bar is offset to sit directly above the nav strip
+          (bottom-[52px]) instead of at bottom-0, so both stay visible and
+          usable. Page main has pb-32 on mobile so content clears both. */}
+      <div className="fixed bottom-[52px] left-0 right-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-md p-3 shadow-2xl md:hidden">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Price</p>
+            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{t('totalPrice', lang)}</p>
             <p className="text-lg font-black text-slate-900">৳{effectivePrice.toFixed(0)}</p>
           </div>
 
@@ -731,18 +911,20 @@ export default function ProductDetails({ initialProduct = null, initialRelated =
             <button
               type="button"
               onClick={() => handleAddToCart(false)}
-              disabled={isOutOfStock}
-              className="flex-1 rounded-xl bg-slate-100 py-2.5 text-xs font-black text-slate-800 hover:bg-slate-200 transition"
+              disabled={isOutOfStock || missingVariant}
+              title={missingVariant ? t('selectVariantFirst', lang) : undefined}
+              className="flex-1 rounded-xl bg-slate-100 py-2.5 text-xs font-black text-slate-800 hover:bg-slate-200 transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Add to Bag
+              {t('addToBag', lang)}
             </button>
             <button
               type="button"
               onClick={() => handleAddToCart(true)}
-              disabled={isOutOfStock}
-              className="flex-1 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 py-2.5 text-xs font-black text-white shadow-md transition"
+              disabled={isOutOfStock || missingVariant}
+              title={missingVariant ? t('selectVariantFirst', lang) : undefined}
+              className="flex-1 rounded-xl bg-mango-500 py-2.5 text-xs font-black text-white shadow-md transition hover:bg-mango-600 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Buy Now
+              {t('buyNow', lang)}
             </button>
           </div>
         </div>

@@ -5,11 +5,14 @@ const Product = require('../models/Product');
 const User = require('../models/User');
 const VisitorStat = require('../models/VisitorStat');
 const SystemSetting = require('../models/SystemSetting');
+const { getCommissionRate, sellerOrderGross, splitAmounts } = require('../utils/payoutMath');
+const { stripFraudCheckFromOrder } = require('./orderController');
 
 exports.userDashboard = async (req, res) => {
   try {
     const orders = await Order.find({ user: req.user._id });
-    res.json({ totalOrders: orders.length, orders });
+    // Buyer dashboard: fraudCheck is admin/seller-only, stripped server-side.
+    res.json({ totalOrders: orders.length, orders: orders.map(stripFraudCheckFromOrder) });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -19,11 +22,35 @@ exports.sellerDashboard = async (req, res) => {
   try {
     const products = await Product.find({ seller: req.user._id });
     const orders = await Order.find({ 'products.seller': req.user._id });
-    const totalSales = orders.reduce((sum, o) => sum + o.total, 0);
+    // FIX (Phase 3): totalSales used to sum the FULL order total — other
+    // sellers' items and the delivery charge included. Earnings now count
+    // ONLY this seller's own line items, minus commission.
+    const commissionRate = await getCommissionRate();
+    const orderEarnings = orders.map((o) => {
+      const split = splitAmounts(sellerOrderGross(o, req.user._id), commissionRate);
+      return {
+        _id: o._id,
+        status: o.status,
+        isPaid: Boolean(o.isPaid),
+        createdAt: o.createdAt,
+        orderTotal: o.total,
+        gross: split.gross,
+        commission: split.commission,
+        net: split.net
+      };
+    });
+    const grossSales = orderEarnings.reduce((sum, o) => sum + o.gross, 0);
+    const commission = orderEarnings.reduce((sum, o) => sum + o.commission, 0);
+    const netEarnings = orderEarnings.reduce((sum, o) => sum + o.net, 0);
     res.json({
       totalProducts: products.length,
       totalOrders: orders.length,
-      totalSales,
+      totalSales: Math.round(grossSales * 100) / 100,
+      grossSales: Math.round(grossSales * 100) / 100,
+      commission: Math.round(commission * 100) / 100,
+      netEarnings: Math.round(netEarnings * 100) / 100,
+      commissionRate,
+      orderEarnings,
       products,
       orders
     });

@@ -23,8 +23,8 @@ export default function VerifyPhonePage() {
             style={{
               padding: '6px 14px',
               borderRadius: 20,
-              background: 'rgba(99, 102, 241, 0.1)',
-              color: '#4f46e5',
+              background: 'rgba(20, 83, 45, 0.1)',
+              color: '#14532d',
               fontSize: 12,
               fontWeight: 800,
               letterSpacing: '0.5px',

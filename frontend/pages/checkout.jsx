@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
+import Link from 'next/link';
 import MarketplaceLayout from '../components/MarketplaceLayout';
 import { useStore } from '../components/StoreProvider';
 import {
@@ -12,6 +13,8 @@ import {
 import SEO from '../components/SEO';
 import OrderCompleteButton from '../components/OrderCompleteButton';
 import { getApiBase } from '../utils/apiBase';
+import { DELIVERY, deliveryFeeFor, deliveryChargeFor } from '../utils/delivery';
+import { getLang, t } from '../utils/i18n';
 
 const API_BASE = getApiBase();
 
@@ -22,11 +25,11 @@ function CInput({ type = 'text', placeholder, value, onChange, required, id, as:
     display: 'block', width: '100%', boxSizing: 'border-box',
     padding: Tag === 'textarea' ? '12px 14px' : '0 14px',
     height: Tag === 'textarea' ? 'auto' : 48,
-    border: `1.5px solid ${focused ? '#6366f1' : 'rgba(148,163,184,0.35)'}`,
+    border: `1.5px solid ${focused ? '#14532D' : 'rgba(148,163,184,0.35)'}`,
     borderRadius: 12,
-    background: focused ? '#fff' : '#f8faff',
-    fontSize: 14, color: '#1e1b4b', outline: 'none',
-    boxShadow: focused ? '0 0 0 3px rgba(99,102,241,0.13)' : 'none',
+    background: focused ? '#fff' : '#FFFBF2',
+    fontSize: 14, color: '#1E293B', outline: 'none',
+    boxShadow: focused ? '0 0 0 3px rgba(20,83,45,0.13)' : 'none',
     transition: 'all 200ms ease',
     fontFamily: 'inherit',
     resize: Tag === 'textarea' ? 'vertical' : undefined,
@@ -51,7 +54,7 @@ function CInput({ type = 'text', placeholder, value, onChange, required, id, as:
           ...base,
           appearance: 'none',
           cursor: 'pointer',
-          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236366f1' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E")`,
+          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2314532D' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E")`,
           backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', backgroundSize: '16px',
           paddingRight: 40,
         }}
@@ -75,7 +78,7 @@ function FLabel({ htmlFor, children, required }) {
   return (
     <label htmlFor={htmlFor} style={{
       display: 'block', fontSize: 11.5, fontWeight: 700,
-      color: '#6366f1', marginBottom: 6, letterSpacing: '0.4px', textTransform: 'uppercase',
+      color: '#14532D', marginBottom: 6, letterSpacing: '0.4px', textTransform: 'uppercase',
     }}>
       {children}{required && <span style={{ color: '#ef4444', marginLeft: 2 }}>*</span>}
     </label>
@@ -83,12 +86,12 @@ function FLabel({ htmlFor, children, required }) {
 }
 
 /* ─── Section card wrapper ─────────────────────────────────────────────────── */
-function SectionCard({ icon, title, children, accent = '#6366f1' }) {
+function SectionCard({ icon, title, children, accent = '#14532D' }) {
   return (
     <div style={{
       background: '#fff', borderRadius: 20, padding: '28px 28px 24px',
-      boxShadow: '0 2px 16px rgba(99,102,241,0.07), 0 1px 4px rgba(0,0,0,0.04)',
-      border: '1.5px solid rgba(99,102,241,0.10)',
+      boxShadow: '0 2px 16px rgba(20,83,45,0.07), 0 1px 4px rgba(0,0,0,0.04)',
+      border: '1.5px solid rgba(20,83,45,0.10)',
       marginBottom: 20,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 22 }}>
@@ -99,7 +102,7 @@ function SectionCard({ icon, title, children, accent = '#6366f1' }) {
         }}>
           {icon}
         </div>
-        <h2 style={{ fontSize: 16, fontWeight: 800, color: '#1e1b4b', margin: 0, letterSpacing: '-0.2px' }}>{title}</h2>
+        <h2 style={{ fontSize: 16, fontWeight: 800, color: '#1E293B', margin: 0, letterSpacing: '-0.2px' }}>{title}</h2>
       </div>
       {children}
     </div>
@@ -112,10 +115,10 @@ function PaymentCard({ value, selected, onChange, icon, label, sublabel }) {
     <label style={{
       display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px',
       borderRadius: 14, cursor: 'pointer',
-      border: `2px solid ${selected ? '#6366f1' : 'rgba(148,163,184,0.25)'}`,
-      background: selected ? 'linear-gradient(135deg, rgba(99,102,241,0.06), rgba(99,102,241,0.02))' : '#f8faff',
+      border: `2px solid ${selected ? '#14532D' : 'rgba(148,163,184,0.25)'}`,
+      background: selected ? 'linear-gradient(135deg, rgba(20,83,45,0.06), rgba(20,83,45,0.02))' : '#FFFBF2',
       transition: 'all 200ms ease',
-      boxShadow: selected ? '0 0 0 3px rgba(99,102,241,0.10)' : 'none',
+      boxShadow: selected ? '0 0 0 3px rgba(20,83,45,0.10)' : 'none',
     }}>
       <input
         type="radio" name="paymentMethod" value={value}
@@ -124,8 +127,8 @@ function PaymentCard({ value, selected, onChange, icon, label, sublabel }) {
       />
       <div style={{
         width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
-        border: `2px solid ${selected ? '#6366f1' : '#cbd5e1'}`,
-        background: selected ? '#6366f1' : '#fff',
+        border: `2px solid ${selected ? '#14532D' : '#cbd5e1'}`,
+        background: selected ? '#14532D' : '#fff',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         transition: 'all 200ms ease',
       }}>
@@ -133,101 +136,36 @@ function PaymentCard({ value, selected, onChange, icon, label, sublabel }) {
       </div>
       <span style={{ fontSize: 18 }}>{icon}</span>
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#1e1b4b' }}>{label}</div>
+        <div style={{ fontSize: 14, fontWeight: 700, color: '#1E293B' }}>{label}</div>
         {sublabel && <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>{sublabel}</div>}
       </div>
     </label>
   );
 }
 
-/* ─── Auth-required overlay ────────────────────────────────────────────────── */
-function AuthRequiredModal() {
-  const router = useRouter();
-  const [hov1, setHov1] = useState(false);
-  const [hov2, setHov2] = useState(false);
-  return (
-    <div style={{
-      minHeight: '72vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '40px 16px',
-      background: 'radial-gradient(ellipse at 20% 40%, rgba(99,102,241,0.12) 0%, transparent 55%),' +
-        'radial-gradient(ellipse at 80% 60%, rgba(59,130,246,0.10) 0%, transparent 55%), #eef0f8',
-    }}>
-      <div style={{
-        background: '#fff', borderRadius: 28, padding: '52px 48px', maxWidth: 480, width: '100%',
-        boxShadow: '0 24px 64px rgba(99,102,241,0.16), 0 8px 24px rgba(0,0,0,0.07)',
-        textAlign: 'center',
-      }}>
-        {/* Icon */}
-        <div style={{
-          width: 80, height: 80, borderRadius: '50%', margin: '0 auto 24px',
-          background: 'linear-gradient(135deg, #6366f1, #3b82f6)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 36,
-          boxShadow: '0 8px 24px rgba(99,102,241,0.35)',
-        }}>
-          🔐
-        </div>
-
-        <h1 style={{ fontSize: 26, fontWeight: 850, color: '#1e1b4b', marginBottom: 12, letterSpacing: '-0.3px' }}>
-          Sign In to Place Your Order
-        </h1>
-        <p style={{ fontSize: 14, color: '#64748b', lineHeight: 1.7, marginBottom: 36, maxWidth: 320, margin: '0 auto 32px' }}>
-          Creating an account lets you track your orders, save addresses, and get exclusive deals on OpenBazar.
-        </p>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <button
-            onClick={() => router.push('/login?redirect=/checkout')}
-            onMouseEnter={() => setHov1(true)} onMouseLeave={() => setHov1(false)}
-            style={{
-              width: '100%', height: 50, borderRadius: 14, border: 'none',
-              background: hov1 ? 'linear-gradient(135deg,#2563eb,#4f46e5)' : 'linear-gradient(135deg,#3b82f6,#6366f1)',
-              color: '#fff', fontSize: 15, fontWeight: 800, cursor: 'pointer',
-              boxShadow: '0 4px 16px rgba(99,102,241,0.35)',
-              transform: hov1 ? 'translateY(-1px)' : 'none',
-              transition: 'all 200ms ease',
-            }}
-          >
-            Sign In to My Account
-          </button>
-
-          <button
-            onClick={() => router.push('/login?redirect=/checkout')}
-            onMouseEnter={() => setHov2(true)} onMouseLeave={() => setHov2(false)}
-            style={{
-              width: '100%', height: 50, borderRadius: 14,
-              border: '2px solid rgba(99,102,241,0.3)',
-              background: hov2 ? 'rgba(99,102,241,0.06)' : 'transparent',
-              color: '#6366f1', fontSize: 15, fontWeight: 800, cursor: 'pointer',
-              transition: 'all 200ms ease',
-            }}
-          >
-            Create a Free Account
-          </button>
-        </div>
-
-        <p style={{ marginTop: 20, fontSize: 12, color: '#94a3b8' }}>
-          Already have an account?{' '}
-          <button
-            onClick={() => router.push('/login?redirect=/checkout')}
-            style={{ background: 'none', border: 'none', color: '#6366f1', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
-          >
-            Sign in here →
-          </button>
-        </p>
-      </div>
-    </div>
-  );
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════ */
 export default function Checkout() {
   const router = useRouter();
-  const { cart, token, user, subtotal, couponDiscount, coupon } = useStore();
+  const { cart, token, user, subtotal, couponDiscount, coupon, coupons, clearCouponCode } = useStore();
+  const [lang, setLangState] = useState('en');
+  useEffect(() => { setLangState(getLang()); }, []);
   const [message, setMessage] = useState('');
   const [msgIsError, setMsgIsError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [orderStatus, setOrderStatus] = useState('idle');
   const [step, setStep] = useState(1); // 1 = Address, 2 = Payment
+
+  // Phase 4 — OpenBazar Coins redemption. 100 points = ৳1. Only for
+  // logged-in buyers; the server re-checks the balance at order time.
+  const [pointsBalance, setPointsBalance] = useState(null);
+  const [pointsToUse, setPointsToUse] = useState('');
+  useEffect(() => {
+    if (!token) { setPointsBalance(null); return; }
+    fetch(`${API_BASE}/points/balance`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((data) => setPointsBalance(Number(data?.balance || 0)))
+      .catch(() => setPointsBalance(null));
+  }, [token]);
 
   const [form, setForm] = useState({
     name: '', email: '', address: '',
@@ -260,33 +198,56 @@ export default function Checkout() {
     if (!cart.length) router.push('/cart');
   }, [cart.length]);
 
+  const choiceItems = useMemo(
+    () => cart.reduce((sum, item) => sum + (item.isChoice ? Number(item.quantity || 0) : 0), 0),
+    [cart]
+  );
   const baseDeliveryCharge = useMemo(() => (
-    totalItems > 0 ? (String(form.division || '').trim().toLowerCase() === 'dhaka' ? 70 : 120) : 0
+    totalItems > 0 ? deliveryFeeFor(String(form.division || '').trim().toLowerCase() === 'dhaka' ? 'dhaka' : 'outside') : 0
   ), [form.division, totalItems]);
 
-  const deliveryDiscountRate = totalItems >= 4 ? 1 : totalItems >= 3 ? 0.7 : 0;
+  // Phase 4 — free delivery on 4+ items generally, or 3+ Choice items.
   const deliveryCharge = useMemo(
-    () => Number((baseDeliveryCharge * (1 - deliveryDiscountRate)).toFixed(2)),
-    [baseDeliveryCharge, deliveryDiscountRate]
+    () => deliveryChargeFor({ division: form.division, totalItems, choiceItems }),
+    [form.division, totalItems, choiceItems]
   );
-  const total = useMemo(() => Math.max(0, subtotal - couponDiscount + deliveryCharge), [subtotal, couponDiscount, deliveryCharge]);
+  const deliveryDiscountRate = baseDeliveryCharge > 0 ? 1 - deliveryCharge / baseDeliveryCharge : 0;
+
+  // Phase 4 — Coins value: 100 points = ৳1, capped by the goods total
+  // after vouchers and by the spendable balance. The server enforces
+  // both caps again at order time.
+  const pointsValue = useMemo(() => {
+    const requested = Math.floor(Number(pointsToUse || 0));
+    if (!requested || requested <= 0 || pointsBalance === null) return 0;
+    const usable = Math.min(requested, pointsBalance, Math.floor(Math.max(0, subtotal - couponDiscount) * 100));
+    return Number((usable / 100).toFixed(2));
+  }, [pointsToUse, pointsBalance, subtotal, couponDiscount]);
+  const pointsApplied = useMemo(() => {
+    if (!pointsValue) return 0;
+    return Math.min(Math.floor(Number(pointsToUse || 0)), pointsBalance ?? 0, Math.floor(Math.max(0, subtotal - couponDiscount) * 100));
+  }, [pointsValue, pointsToUse, pointsBalance, subtotal, couponDiscount]);
+
+  const total = useMemo(
+    () => Math.max(0, subtotal - couponDiscount - pointsValue + deliveryCharge),
+    [subtotal, couponDiscount, pointsValue, deliveryCharge]
+  );
 
   const set = (field) => (e) => setForm((p) => ({ ...p, [field]: e.target.value }));
 
   const placeOrder = async (e) => {
     e.preventDefault();
     if (orderStatus !== 'idle') return;
-    if (!cart.length) { setMessage('Cart is empty.'); return; }
+    if (!cart.length) { setMessage(t('cartEmptyErr', lang)); return; }
 
     const cleanPhone = String(form.phone || '').replace(/\s+/g, '').trim();
     if (!cleanPhone) {
-      setMessage('Mobile phone number is required to place your order.');
+      setMessage(t('phoneRequired', lang));
       setMsgIsError(true);
       return;
     }
     const isValidPhone = /^01[3-9]\d{8}$/.test(cleanPhone) || /^(\+?8801|8801|01)[3-9]\d{8}$/.test(cleanPhone);
     if (!isValidPhone) {
-      setMessage('Please enter a valid 11-digit Bangladesh mobile phone number (e.g. 01712345678).');
+      setMessage(t('invalidPhone', lang));
       setMsgIsError(true);
       return;
     }
@@ -297,14 +258,28 @@ export default function Checkout() {
     setMsgIsError(false);
 
     try {
-      if (coupon?.code) {
+      // Phase 4 — re-validate every applied voucher right before placing
+      // the order (preview only; the server re-validates at order time).
+      const appliedCodes = (coupons?.length ? coupons : (coupon ? [coupon] : [])).map((c) => c.code);
+      if (appliedCodes.length) {
         const couponRes = await fetch(`${API_BASE}/coupons/validate`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: coupon.code, subtotal, totalItems }),
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            codes: appliedCodes,
+            subtotal,
+            totalItems,
+            items: cart.map((item) => ({ product: item._id, quantity: item.quantity }))
+          }),
         });
         const couponData = await couponRes.json();
         if (!couponRes.ok) throw new Error(couponData.message || 'Coupon validation failed');
+      }
+      if (pointsApplied > 0 && !token) {
+        throw new Error('Log in to redeem OpenBazar Coins');
       }
 
       const payload = {
@@ -316,11 +291,16 @@ export default function Checkout() {
         paymentMethod: form.paymentMethod === 'COD' ? 'COD' : form.mobileBankingProvider,
         paymentInfo: {
           transactionId: form.transactionId || undefined,
-          customerName: form.name, email: form.email, phone: form.phone,
+          customerName: form.name, email: form.email || undefined, phone: form.phone,
           division: form.division, district: form.district,
           upazila: form.upazila, union: form.union, ward: form.ward, area: form.area,
           fullAddress: [form.locationType, form.union, form.ward, form.area, form.address].filter(Boolean).join(', '),
           couponCode: coupon?.code || undefined,
+          // Phase 4 — all applied voucher codes + Coins to redeem. The
+          // server validates every code and the points balance at order
+          // time; nothing here is trusted on its own.
+          couponCodes: appliedCodes.length ? appliedCodes : undefined,
+          pointsToRedeem: pointsApplied > 0 ? pointsApplied : undefined,
           payable: total,
         },
       };
@@ -338,46 +318,54 @@ export default function Checkout() {
       if (!res.ok) throw new Error(data.message || 'Order failed');
 
       const orderId = data.order?._id || data._id || '';
+      const accessToken = data.accessToken || '';
+      // Phase 2 token plumbing: the guest access token is the ONLY way a
+      // guest can later open /track/:id and the invoice (backend returns
+      // 401 without it). Store it under the per-order sessionStorage key
+      // and pass it to order-success, which forwards it to Track/Invoice.
+      // The token is never rendered in the UI.
+      if (orderId && accessToken) {
+        try { sessionStorage.setItem(`ob_order_token_${orderId}`, accessToken); } catch { /* ignore */ }
+      }
       setOrderStatus('success');
       setMsgIsError(false);
       setMessage('Order placed successfully! 🎉');
       setTimeout(() => {
-        router.push(`/order-success${orderId ? `?orderId=${orderId}` : ''}`);
+        const params = new URLSearchParams();
+        if (orderId) params.set('orderId', orderId);
+        if (accessToken) params.set('token', accessToken);
+        const qs = params.toString();
+        router.push(`/order-success${qs ? `?${qs}` : ''}`);
       }, 2000);
     } catch (error) {
       setOrderStatus('error');
       setMsgIsError(true);
-      setMessage(error.message || 'Failed to place order. Please try again.');
+      setMessage(error.message || t('orderFailed', lang));
       setTimeout(() => { setOrderStatus('idle'); setLoading(false); }, 1200);
       return;
     }
   };
 
-  /* ── If not authenticated → show login wall ─────────────────────────────── */
-  if (!token) {
-    return (
-      <MarketplaceLayout>
-        <SEO title="Checkout" description="Sign in to place your order on OpenBazar." canonical="/checkout" noindex />
-        <AuthRequiredModal />
-      </MarketplaceLayout>
-    );
-  }
-
-  /* ── Authenticated checkout ─────────────────────────────────────────────── */
+  /* ── Guest checkout (Phase 2): NO login wall. Anyone can buy with
+     name + phone + address; email is optional. Login is only needed for
+     My Orders history — see the optional create-account offer on
+     order-success. No phone-OTP gate here: the existing /verify-phone
+     page is an account-security / Firebase-sandbox tool, not a guest
+     checkout step, so no fake OTP verification was invented. ─────── */
   return (
     <MarketplaceLayout>
-      <SEO title="Checkout" description="Secure checkout on OpenBazar." canonical="/checkout" noindex />
+      <SEO title={t('checkout', lang)} description="Secure checkout on OpenBazar." canonical="/checkout" noindex />
 
       {/* Page background */}
       <div style={{
         minHeight: '100vh', paddingBottom: 60,
-        background: 'radial-gradient(ellipse at 0% 0%, rgba(99,102,241,0.07) 0%, transparent 40%),' +
-          'radial-gradient(ellipse at 100% 100%, rgba(59,130,246,0.06) 0%, transparent 40%), #f0f2f8',
+        background: 'radial-gradient(ellipse at 0% 0%, rgba(20,83,45,0.07) 0%, transparent 40%),' +
+          'radial-gradient(ellipse at 100% 100%, rgba(234,88,12,0.06) 0%, transparent 40%), #FFFBF2',
       }}>
 
         {/* Header strip */}
         <div style={{
-          background: 'linear-gradient(135deg, #3b82f6 0%, #6366f1 60%, #7c3aed 100%)',
+          background: 'linear-gradient(135deg, #EA580C 0%, #14532D 60%, #EA580C 100%)',
           padding: '18px 24px', marginBottom: 0,
         }}>
           <div style={{ maxWidth: 1100, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -386,9 +374,9 @@ export default function Checkout() {
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
             }}>🛒</div>
             <div>
-              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 850, color: '#fff', letterSpacing: '-0.2px' }}>Secure Checkout</h1>
+              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 850, color: '#fff', letterSpacing: '-0.2px' }}>{t('secureCheckout', lang)}</h1>
               <p style={{ margin: 0, fontSize: 12, color: 'rgba(255,255,255,0.75)' }}>
-                Logged in as <strong>{user?.name}</strong> · {totalItems} item{totalItems !== 1 ? 's' : ''}
+                {user?.name ? <>Logged in as <strong>{user.name}</strong> · </> : null}{totalItems} item{totalItems !== 1 ? 's' : ''}
               </p>
             </div>
 
@@ -402,7 +390,7 @@ export default function Checkout() {
                       width: 28, height: 28, borderRadius: '50%', display: 'flex',
                       alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800,
                       background: step >= s ? '#fff' : 'rgba(255,255,255,0.2)',
-                      color: step >= s ? '#6366f1' : 'rgba(255,255,255,0.6)',
+                      color: step >= s ? '#14532D' : 'rgba(255,255,255,0.6)',
                       cursor: s < step ? 'pointer' : 'default',
                       transition: 'all 200ms',
                     }}
@@ -410,7 +398,7 @@ export default function Checkout() {
                     {step > s ? '✓' : s}
                   </div>
                   <span style={{ fontSize: 11, fontWeight: 700, color: step >= s ? '#fff' : 'rgba(255,255,255,0.5)' }}>
-                    {s === 1 ? 'Address' : 'Payment'}
+                    {s === 1 ? t('stepAddress', lang) : t('stepPayment', lang)}
                   </span>
                   {s < 2 && <div style={{ width: 20, height: 2, background: 'rgba(255,255,255,0.3)', borderRadius: 2 }} />}
                 </div>
@@ -418,6 +406,14 @@ export default function Checkout() {
             </div>
           </div>
         </div>
+
+        {!token && (
+          <div style={{ maxWidth: 1100, margin: '0 auto', padding: '16px 16px 0' }}>
+            <p style={{ margin: 0, padding: '10px 14px', borderRadius: 12, background: 'rgba(20,83,45,0.07)', border: '1px solid rgba(20,83,45,0.15)', fontSize: 13, fontWeight: 600, color: '#14532D' }}>
+              {t('guestCheckoutNote', lang)}
+            </p>
+          </div>
+        )}
 
         <div style={{ maxWidth: 1100, margin: '0 auto', padding: '28px 16px', display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24, alignItems: 'start' }}
           className="checkout-grid"
@@ -427,56 +423,56 @@ export default function Checkout() {
 
             {/* ── STEP 1: Delivery Address ── */}
             <div style={{ display: step === 1 ? 'block' : 'none' }}>
-              <SectionCard icon="👤" title="Contact Information">
+              <SectionCard icon="👤" title={t('contactInfo', lang)}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                   <div>
-                    <FLabel htmlFor="co-name" required>Full Name</FLabel>
+                    <FLabel htmlFor="co-name" required>{t('fullName', lang)}</FLabel>
                     <CInput id="co-name" placeholder="Your full name" value={form.name} onChange={set('name')} required />
                   </div>
                   <div>
-                    <FLabel htmlFor="co-phone" required>Phone Number</FLabel>
+                    <FLabel htmlFor="co-phone" required>{t('phoneNumber', lang)}</FLabel>
                     <CInput id="co-phone" placeholder="01XXXXXXXXX" value={form.phone} onChange={set('phone')} required />
                   </div>
                   <div style={{ gridColumn: '1 / -1' }}>
-                    <FLabel htmlFor="co-email" required>Email Address</FLabel>
-                    <CInput id="co-email" type="email" placeholder="your@email.com" value={form.email} onChange={set('email')} required />
+                    <FLabel htmlFor="co-email">{t('emailOptional', lang)}</FLabel>
+                    <CInput id="co-email" type="email" placeholder="your@email.com" value={form.email} onChange={set('email')} />
                   </div>
                 </div>
               </SectionCard>
 
-              <SectionCard icon="📍" title="Delivery Address in Bangladesh" accent="#10b981">
+              <SectionCard icon="📍" title={t('deliveryAddress', lang)} accent="#10b981">
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
 
                   {/* Division */}
                   <div>
-                    <FLabel htmlFor="co-division" required>Division</FLabel>
+                    <FLabel htmlFor="co-division" required>{t('division', lang)}</FLabel>
                     <CInput as="select" id="co-division" value={form.division}
                       onChange={(e) => setForm((p) => ({ ...p, division: e.target.value, district: '', upazila: '', union: '' }))}
                       required>
-                      <option value="">Select Division</option>
+                      <option value="">{t('selectDivision', lang)}</option>
                       {BANGLADESH_DIVISIONS.map((d) => <option key={d} value={d}>{d}</option>)}
                     </CInput>
                   </div>
 
                   {/* District */}
                   <div>
-                    <FLabel htmlFor="co-district" required>District</FLabel>
+                    <FLabel htmlFor="co-district" required>{t('district', lang)}</FLabel>
                     <CInput as="select" id="co-district" value={form.district}
                       onChange={(e) => setForm((p) => ({ ...p, district: e.target.value, upazila: '', union: '' }))}
                       required>
-                      <option value="">{form.division ? 'Select District' : '— Select Division first —'}</option>
+                      <option value="">{form.division ? t('selectDistrict', lang) : t('selectDivisionFirst', lang)}</option>
                       {districtOptions.map((d) => <option key={d} value={d}>{d}</option>)}
                     </CInput>
                   </div>
 
                   {/* Upazila */}
                   <div>
-                    <FLabel htmlFor="co-upazila" required>Upazila / Thana</FLabel>
+                    <FLabel htmlFor="co-upazila" required>{t('upazila', lang)}</FLabel>
                     {upazilaOptions.length > 0 ? (
                       <CInput as="select" id="co-upazila" value={form.upazila}
                         onChange={(e) => setForm((p) => ({ ...p, upazila: e.target.value, union: '' }))}
                         required>
-                        <option value="">{form.district ? 'Select Upazila' : '— Select District first —'}</option>
+                        <option value="">{form.district ? t('selectUpazila', lang) : t('selectDistrictFirst', lang)}</option>
                         {upazilaOptions.map((u) => <option key={u} value={u}>{u}</option>)}
                       </CInput>
                     ) : (
@@ -487,11 +483,11 @@ export default function Checkout() {
 
                   {/* Union / Paurashava */}
                   <div>
-                    <FLabel htmlFor="co-union">Union / Paurashava</FLabel>
+                    <FLabel htmlFor="co-union">{t('union', lang)}</FLabel>
                     {unionOptions.length > 0 ? (
                       <CInput as="select" id="co-union" value={form.union}
                         onChange={(e) => setForm((p) => ({ ...p, union: e.target.value }))}>
-                        <option value="">Select Union (optional)</option>
+                        <option value="">{t('selectUnion', lang)}</option>
                         {unionOptions.map((u) => <option key={u} value={u}>{u}</option>)}
                       </CInput>
                     ) : (
@@ -502,29 +498,29 @@ export default function Checkout() {
 
                   {/* Area Type */}
                   <div>
-                    <FLabel htmlFor="co-area-type">Area Type</FLabel>
+                    <FLabel htmlFor="co-area-type">{t('areaType', lang)}</FLabel>
                     <CInput as="select" id="co-area-type" value={form.locationType}
                       onChange={set('locationType')}>
-                      <option value="">Select Area Type</option>
+                      <option value="">{t('selectAreaType', lang)}</option>
                       {BANGLADESH_AREAS.map((a) => <option key={a} value={a}>{a}</option>)}
                     </CInput>
                   </div>
 
                   {/* Ward */}
                   <div>
-                    <FLabel htmlFor="co-ward">Ward No.</FLabel>
+                    <FLabel htmlFor="co-ward">{t('wardNo', lang)}</FLabel>
                     <CInput id="co-ward" placeholder="Ward number (if applicable)" value={form.ward} onChange={set('ward')} />
                   </div>
 
                   {/* Area / Village / Road */}
                   <div style={{ gridColumn: '1 / -1' }}>
-                    <FLabel htmlFor="co-area" required>Village / Road / Area</FLabel>
+                    <FLabel htmlFor="co-area" required>{t('villageRoadArea', lang)}</FLabel>
                     <CInput id="co-area" placeholder="Village name, Road no., Area" value={form.area} onChange={set('area')} required />
                   </div>
 
                   {/* Full Address */}
                   <div style={{ gridColumn: '1 / -1' }}>
-                    <FLabel htmlFor="co-address" required>Full Delivery Address</FLabel>
+                    <FLabel htmlFor="co-address" required>{t('fullDeliveryAddress', lang)}</FLabel>
                     <CInput as="textarea" id="co-address" rows={3}
                       placeholder="House no., Floor, Building name, Landmark…"
                       value={form.address} onChange={set('address')} required />
@@ -542,10 +538,12 @@ export default function Checkout() {
                     <span style={{ fontSize: 20 }}>{String(form.division).toLowerCase() === 'dhaka' ? '🏙️' : '🚚'}</span>
                     <div>
                       <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#059669' }}>
-                        {String(form.division).toLowerCase() === 'dhaka' ? 'Dhaka delivery: ৳70' : `${form.division} delivery: ৳120`}
+                        {String(form.division).toLowerCase() === 'dhaka' ? `Dhaka delivery: ৳${DELIVERY.dhaka.fee} · ${DELIVERY.dhaka.slaLong}` : `${form.division} delivery: ৳${DELIVERY.outsideDhaka.fee} · ${DELIVERY.outsideDhaka.slaLong}`}
                       </p>
                       <p style={{ margin: 0, fontSize: 11.5, color: '#34d399' }}>
-                        {totalItems >= 4 ? '🎉 4+ items — FREE delivery!' : totalItems >= 3 ? '✨ 3 items — 70% delivery discount!' : 'Buy 3+ items to unlock delivery discounts'}
+                        {totalItems >= DELIVERY.freeDeliveryMinItems || choiceItems >= DELIVERY.choiceFreeDeliveryMinItems
+                          ? `🎉 FREE delivery!${choiceItems >= DELIVERY.choiceFreeDeliveryMinItems ? ` (${choiceItems} OpenBazar Choice items)` : ''}`
+                          : totalItems >= 3 ? `✨ 3 items — ${DELIVERY.threeItemDiscountPercent}% delivery discount!` : 'Buy 3+ items to unlock delivery discounts · 3+ Choice items ship free'}
                       </p>
                     </div>
                   </div>
@@ -555,15 +553,15 @@ export default function Checkout() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!form.name || !form.phone || !form.email || !form.division || !form.district || !form.upazila || !form.area || !form.address) {
-                    setMessage('Please fill in all required address fields.');
+                  if (!form.name || !form.phone || !form.division || !form.district || !form.upazila || !form.area || !form.address) {
+                    setMessage(t('fillRequiredFields', lang));
                     setMsgIsError(true);
                     return;
                   }
                   const cleanPhone = String(form.phone || '').replace(/\s+/g, '').trim();
                   const isValidPhone = /^01[3-9]\d{8}$/.test(cleanPhone) || /^(\+?8801|8801|01)[3-9]\d{8}$/.test(cleanPhone);
                   if (!isValidPhone) {
-                    setMessage('Please enter a valid 11-digit Bangladesh mobile phone number (e.g. 01712345678).');
+                    setMessage(t('invalidPhone', lang));
                     setMsgIsError(true);
                     return;
                   }
@@ -573,13 +571,13 @@ export default function Checkout() {
                 }}
                 style={{
                   width: '100%', height: 52, borderRadius: 14, border: 'none',
-                  background: 'linear-gradient(135deg,#3b82f6,#6366f1)',
+                  background: 'linear-gradient(135deg,#EA580C,#14532D)',
                   color: '#fff', fontSize: 15, fontWeight: 800, cursor: 'pointer',
-                  boxShadow: '0 4px 18px rgba(99,102,241,0.35)',
+                  boxShadow: '0 4px 18px rgba(20,83,45,0.35)',
                   transition: 'all 200ms', letterSpacing: '0.3px',
                 }}
               >
-                Continue to Payment →
+                {t('continueToPayment', lang)} →
               </button>
             </div>
 
@@ -588,40 +586,40 @@ export default function Checkout() {
 
               {/* Back button */}
               <button type="button" onClick={() => setStep(1)} style={{
-                background: 'none', border: 'none', color: '#6366f1', fontSize: 13,
+                background: 'none', border: 'none', color: '#14532D', fontSize: 13,
                 fontWeight: 700, cursor: 'pointer', marginBottom: 16, padding: 0,
                 display: 'flex', alignItems: 'center', gap: 6,
               }}>
-                ← Back to Address
+                ← {t('backToAddress', lang)}
               </button>
 
               {/* Address summary */}
               <div style={{
-                background: 'linear-gradient(135deg,rgba(99,102,241,0.06),rgba(59,130,246,0.04))',
-                border: '1.5px solid rgba(99,102,241,0.14)', borderRadius: 16, padding: '16px 20px', marginBottom: 20,
+                background: 'linear-gradient(135deg,rgba(20,83,45,0.06),rgba(234,88,12,0.04))',
+                border: '1.5px solid rgba(20,83,45,0.14)', borderRadius: 16, padding: '16px 20px', marginBottom: 20,
                 display: 'flex', gap: 14, alignItems: 'flex-start',
               }}>
                 <span style={{ fontSize: 22 }}>📍</span>
                 <div>
-                  <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1e1b4b' }}>{form.name} · {form.phone}</p>
+                  <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1E293B' }}>{form.name} · {form.phone}</p>
                   <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#475569', lineHeight: 1.6 }}>
                     {[form.area, form.upazila, form.district, form.division].filter(Boolean).join(', ')}
                     {form.address && ` — ${form.address}`}
                   </p>
                 </div>
                 <button type="button" onClick={() => setStep(1)} style={{
-                  marginLeft: 'auto', background: 'none', border: '1px solid rgba(99,102,241,0.25)',
-                  color: '#6366f1', fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                  marginLeft: 'auto', background: 'none', border: '1px solid rgba(20,83,45,0.25)',
+                  color: '#14532D', fontSize: 11, fontWeight: 700, cursor: 'pointer',
                   padding: '4px 12px', borderRadius: 8, whiteSpace: 'nowrap',
                 }}>
                   Edit
                 </button>
               </div>
 
-              <SectionCard icon="💳" title="Payment Method" accent="#f59e0b">
+              <SectionCard icon="💳" title={t('paymentMethod', lang)} accent="#EA580C">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <PaymentCard value="COD" selected={form.paymentMethod === 'COD'} onChange={(v) => setForm((p) => ({ ...p, paymentMethod: v }))}
-                    icon="💵" label="Cash on Delivery (COD)" sublabel="Pay when your order arrives at your door" />
+                    icon="💵" label={`${t('cashOnDelivery', lang)} (COD)`} sublabel={t('codDesc', lang)} />
                   <PaymentCard value="bKash" selected={form.paymentMethod === 'bKash'} onChange={(v) => setForm((p) => ({ ...p, paymentMethod: v, mobileBankingProvider: 'bKash' }))}
                     icon="🔴" label="bKash" sublabel="Send money via bKash mobile banking" />
                   <PaymentCard value="Nagad" selected={form.paymentMethod === 'Nagad'} onChange={(v) => setForm((p) => ({ ...p, paymentMethod: v, mobileBankingProvider: 'Nagad' }))}
@@ -633,27 +631,27 @@ export default function Checkout() {
 
               {/* Mobile banking details */}
               {form.paymentMethod !== 'COD' && (
-                <SectionCard icon="📲" title="Mobile Banking Instructions" accent="#f59e0b">
+                <SectionCard icon="📲" title={t('mobileBanking', lang)} accent="#EA580C">
                   <div style={{
                     padding: '16px 18px', borderRadius: 14,
-                    background: 'linear-gradient(135deg, rgba(245,158,11,0.08), rgba(245,158,11,0.04))',
-                    border: '1px solid rgba(245,158,11,0.25)', marginBottom: 18,
+                    background: 'linear-gradient(135deg, rgba(234,88,12,0.08), rgba(234,88,12,0.04))',
+                    border: '1px solid rgba(234,88,12,0.25)', marginBottom: 18,
                   }}>
-                    <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: '#92400e' }}>
+                    <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: '#9A3412' }}>
                       Send ৳{total.toFixed(2)} via {form.mobileBankingProvider}
                     </p>
-                    <ul style={{ margin: '10px 0 0', paddingLeft: 20, color: '#b45309', fontSize: 13, lineHeight: 1.8 }}>
+                    <ul style={{ margin: '10px 0 0', paddingLeft: 20, color: '#9A3412', fontSize: 13, lineHeight: 1.8 }}>
                       <li>bKash: 01XXXXXXXXX (Send Money)</li>
                       <li>Nagad: 01XXXXXXXXX (Send Money)</li>
                       <li>Rocket: 01XXXXXXXXX (Send Money)</li>
                     </ul>
-                    <p style={{ margin: '8px 0 0', fontSize: 12, color: '#b45309' }}>
-                      After sending, enter your Transaction ID below for verification.
+                    <p style={{ margin: '8px 0 0', fontSize: 12, color: '#9A3412' }}>
+                      After sending, enter your Transaction ID below. Your order will be placed as awaiting verification until our team confirms your payment.
                     </p>
                   </div>
 
                   <div>
-                    <FLabel htmlFor="co-txid" required>Transaction ID</FLabel>
+                    <FLabel htmlFor="co-txid" required>{t('transactionId', lang)}</FLabel>
                     <CInput id="co-txid" placeholder={`Enter your ${form.mobileBankingProvider} Transaction ID`}
                       value={form.transactionId} onChange={set('transactionId')} required />
                   </div>
@@ -693,15 +691,15 @@ export default function Checkout() {
           <aside className="checkout-sidebar" style={{
             position: 'sticky', top: 24,
             background: '#fff', borderRadius: 20, overflow: 'hidden',
-            boxShadow: '0 2px 16px rgba(99,102,241,0.09), 0 1px 4px rgba(0,0,0,0.04)',
-            border: '1.5px solid rgba(99,102,241,0.10)',
+            boxShadow: '0 2px 16px rgba(20,83,45,0.09), 0 1px 4px rgba(0,0,0,0.04)',
+            border: '1.5px solid rgba(20,83,45,0.10)',
           }}>
             {/* Sidebar header */}
             <div style={{
-              background: 'linear-gradient(135deg,#6366f1,#3b82f6)',
+              background: 'linear-gradient(135deg,#14532D,#EA580C)',
               padding: '18px 24px',
             }}>
-              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: '#fff' }}>Order Summary</h2>
+              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: '#fff' }}>{t('orderSummary', lang)}</h2>
               <p style={{ margin: '4px 0 0', fontSize: 12, color: 'rgba(255,255,255,0.75)' }}>
                 {totalItems} item{totalItems !== 1 ? 's' : ''} in your cart
               </p>
@@ -725,10 +723,10 @@ export default function Checkout() {
                       ) : '📦'}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: '#1e1b4b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</p>
+                      <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: '#1E293B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</p>
                       <p style={{ margin: 0, fontSize: 11.5, color: '#64748b' }}>Qty: {item.quantity}{item.selectedWeight ? ` · ${item.selectedWeight}` : ''}</p>
                     </div>
-                    <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1e1b4b', whiteSpace: 'nowrap' }}>
+                    <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap' }}>
                       ৳{((item.unitPrice || 0) * item.quantity).toFixed(0)}
                     </p>
                   </div>
@@ -739,11 +737,11 @@ export default function Checkout() {
               {totalItems > 0 && (
                 <div style={{
                   padding: '10px 14px', borderRadius: 10, marginBottom: 16,
-                  background: deliveryDiscountRate > 0 ? 'rgba(16,185,129,0.08)' : 'rgba(99,102,241,0.06)',
-                  border: `1px solid ${deliveryDiscountRate > 0 ? 'rgba(16,185,129,0.2)' : 'rgba(99,102,241,0.12)'}`,
+                  background: deliveryDiscountRate > 0 ? 'rgba(16,185,129,0.08)' : 'rgba(20,83,45,0.06)',
+                  border: `1px solid ${deliveryDiscountRate > 0 ? 'rgba(16,185,129,0.2)' : 'rgba(20,83,45,0.12)'}`,
                 }}>
-                  <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: deliveryDiscountRate > 0 ? '#059669' : '#6366f1' }}>
-                    {totalItems >= 4 ? '🎉 4+ items — FREE delivery!' : totalItems >= 3 ? '✨ 3 items — 70% delivery off' : `🚀 Add ${3 - totalItems} more item${3 - totalItems !== 1 ? 's' : ''} for delivery discount`}
+                  <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: deliveryDiscountRate > 0 ? '#059669' : '#14532D' }}>
+                    {totalItems >= DELIVERY.freeDeliveryMinItems || choiceItems >= DELIVERY.choiceFreeDeliveryMinItems ? `🎉 FREE delivery!${choiceItems >= DELIVERY.choiceFreeDeliveryMinItems ? ` (${choiceItems} Choice items)` : ''}` : totalItems >= 3 ? `✨ 3 items — ${DELIVERY.threeItemDiscountPercent}% delivery off` : `🚀 Add ${3 - totalItems} more item${3 - totalItems !== 1 ? 's' : ''} for delivery discount · 3+ Choice items ship free`}
                   </p>
                 </div>
               )}
@@ -751,44 +749,96 @@ export default function Checkout() {
               {/* Price breakdown */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                  <span>Subtotal</span><span style={{ fontWeight: 600 }}>৳{subtotal.toFixed(2)}</span>
+                  <span>{t('subtotal', lang)}</span><span style={{ fontWeight: 600 }}>৳{subtotal.toFixed(2)}</span>
                 </div>
                 {totalItems > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                    <span>Base Delivery</span><span>৳{baseDeliveryCharge.toFixed(2)}</span>
+                    <span>{t('baseDelivery', lang)}</span><span>৳{baseDeliveryCharge.toFixed(2)}</span>
                   </div>
                 )}
                 {totalItems > 0 && deliveryDiscountRate > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#059669' }}>
-                    <span>Delivery Discount</span><span>−৳{(baseDeliveryCharge - deliveryCharge).toFixed(2)}</span>
+                    <span>{t('deliveryDiscount', lang)}</span><span>−৳{(baseDeliveryCharge - deliveryCharge).toFixed(2)}</span>
                   </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                  <span>Delivery</span>
+                  <span>{t('delivery', lang)}</span>
                   <span style={{ fontWeight: 600, color: deliveryCharge === 0 ? '#059669' : undefined }}>
                     {deliveryCharge === 0 ? 'FREE 🎉' : `৳${deliveryCharge.toFixed(2)}`}
                   </span>
                 </div>
                 {couponDiscount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#059669' }}>
-                    <span>Coupon ({coupon?.code})</span><span>−৳{couponDiscount.toFixed(2)}</span>
+                    <span>Vouchers ({(coupons?.length ? coupons : (coupon ? [coupon] : [])).map((c) => c.code).join(' + ')})</span><span>−৳{couponDiscount.toFixed(2)}</span>
+                  </div>
+                )}
+                {pointsValue > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#059669' }}>
+                    <span>OpenBazar Coins ({pointsApplied} pts)</span><span>−৳{pointsValue.toFixed(2)}</span>
                   </div>
                 )}
 
                 {/* Total */}
                 <div style={{
                   marginTop: 8, paddingTop: 14,
-                  borderTop: '2px solid rgba(99,102,241,0.12)',
-                  background: 'linear-gradient(135deg,rgba(99,102,241,0.06),rgba(59,130,246,0.04))',
+                  borderTop: '2px solid rgba(20,83,45,0.12)',
+                  background: 'linear-gradient(135deg,rgba(20,83,45,0.06),rgba(234,88,12,0.04))',
                   borderRadius: 12, padding: '14px 16px',
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                 }}>
-                  <span style={{ fontSize: 15, fontWeight: 700, color: '#1e1b4b' }}>Total Payable</span>
-                  <span style={{ fontSize: 22, fontWeight: 900, color: '#6366f1' }}>৳{total.toFixed(2)}</span>
+                  <span style={{ fontSize: 15, fontWeight: 700, color: '#1E293B' }}>{t('totalPayable', lang)}</span>
+                  <span style={{ fontSize: 22, fontWeight: 900, color: '#14532D' }}>৳{total.toFixed(2)}</span>
                 </div>
               </div>
 
-              <div style={{ marginTop: 18, padding: '12px 14px', borderRadius: 10, background: '#f8faff', border: '1px solid rgba(99,102,241,0.10)' }}>
+              {/* Phase 4 — OpenBazar Coins redemption. 100 points = ৳1.
+                  Logged-in buyers only; guests see the login note. */}
+              {token && pointsBalance !== null && (
+                <div style={{ marginTop: 18, padding: '14px', borderRadius: 12, background: '#FFFBF2', border: '1px solid rgba(20,83,45,0.12)' }}>
+                  <p style={{ margin: 0, fontSize: 13, fontWeight: 800, color: '#14532D' }}>
+                    🪙 OpenBazar Coins: {pointsBalance.toLocaleString()} available
+                  </p>
+                  <p style={{ margin: '4px 0 10px', fontSize: 11.5, color: '#64748b', lineHeight: 1.6 }}>
+                    100 points = ৳1 · Points are never cash and expire after 12 months.
+                    You earn 1 point per ৳1 spent once an order is delivered and paid.
+                  </p>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="number" min="0" step="1"
+                      value={pointsToUse}
+                      onChange={(e) => setPointsToUse(e.target.value.replace(/[^0-9]/g, ''))}
+                      placeholder="Points to use"
+                      style={{
+                        flex: 1, minWidth: 0, height: 40, borderRadius: 10, padding: '0 12px',
+                        border: '1.5px solid rgba(148,163,184,0.35)', background: '#fff',
+                        fontSize: 13, color: '#1E293B', outline: 'none',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPointsToUse(String(Math.min(pointsBalance, Math.floor(Math.max(0, subtotal - couponDiscount) * 100))))}
+                      style={{
+                        borderRadius: 10, border: '1.5px solid #14532D', background: '#fff',
+                        color: '#14532D', padding: '0 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
+                      }}
+                    >
+                      Use max
+                    </button>
+                  </div>
+                  {pointsValue > 0 && (
+                    <p style={{ margin: '8px 0 0', fontSize: 12, fontWeight: 700, color: '#059669' }}>
+                      Redeeming {pointsApplied.toLocaleString()} points = ৳{pointsValue.toFixed(2)} off
+                    </p>
+                  )}
+                </div>
+              )}
+              {!token && (
+                <p style={{ marginTop: 18, fontSize: 11.5, color: '#64748b', textAlign: 'center', lineHeight: 1.6 }}>
+                  <Link href="/login" style={{ color: '#14532D', fontWeight: 700 }}>Log in</Link> to redeem OpenBazar Coins (100 points = ৳1) and use collected vouchers.
+                </p>
+              )}
+
+              <div style={{ marginTop: 18, padding: '12px 14px', borderRadius: 10, background: '#FFFBF2', border: '1px solid rgba(20,83,45,0.10)' }}>
                 <p style={{ margin: 0, fontSize: 11.5, color: '#64748b', textAlign: 'center', lineHeight: 1.6 }}>
                   🔒 Secure & encrypted · ✅ Order confirmation via email
                 </p>

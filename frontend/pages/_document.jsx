@@ -10,8 +10,16 @@ export default function Document() {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
 
         {/* ── Theme color (browser tab / mobile toolbar) ── */}
-        <meta name="theme-color" content="#f97316" />
-        <meta name="msapplication-TileColor" content="#f97316" />
+        <meta name="theme-color" content="#14532d" />
+        <meta name="msapplication-TileColor" content="#14532d" />
+
+        {/* ── Hind Siliguri — Bangla + English, one font for the whole store ── */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
 
         {/* ── Geo targeting for Bangladesh ── */}
         <meta name="geo.region" content="BD" />

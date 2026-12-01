@@ -3,11 +3,40 @@
 @tailwind utilities;
 
 body {
-  @apply bg-gray-50 text-gray-900;
+  @apply bg-paper font-sans text-ink;
 }
 
 .input {
-  @apply w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none ring-orange-300 transition focus:ring;
+  @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none ring-mango-500/30 transition focus:ring;
+}
+
+/* OpenBazar design system — shared utilities (brand green + mango orange) */
+.btn-primary {
+  @apply rounded-xl bg-mango-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-mango-600 disabled:opacity-50;
+}
+.btn-brand {
+  @apply rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-800 disabled:opacity-50;
+}
+.btn-outline {
+  @apply rounded-xl border border-brand-700 px-4 py-2.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 disabled:opacity-50;
+}
+.card {
+  @apply rounded-2xl border border-slate-200/80 bg-white shadow-sm;
+}
+.badge-sale {
+  @apply rounded-full bg-mango-500 px-2.5 py-0.5 text-xs font-bold text-white;
+}
+.badge-brand {
+  @apply rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-bold text-brand-700;
+}
+.price {
+  @apply text-lg font-extrabold text-mango-600;
+}
+.section-title {
+  @apply text-xl font-extrabold text-ink md:text-2xl;
+}
+.section-eyebrow {
+  @apply text-xs font-black uppercase tracking-wider text-brand-700;
 }
 
 /* Marquee animation for homepage trust bar */

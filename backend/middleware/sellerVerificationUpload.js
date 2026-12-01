@@ -18,15 +18,36 @@ if (IS_CLOUD) {
   });
 }
 
+// Strict allowlist: JPEG/PNG/WebP images only, for every field. Both the MIME
+// type AND the file extension must match; everything else (including PDFs,
+// which the old filter allowed for idDocument) is rejected.
+const ALLOWED_VERIFICATION_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_VERIFICATION_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const VERIFICATION_FIELDS = ['idDocument', 'photo', 'faceVerification'];
+
+const fileFilter = (req, file, cb) => {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  if (
+    VERIFICATION_FIELDS.includes(file.fieldname)
+    && ALLOWED_VERIFICATION_MIMES.includes(file.mimetype)
+    && ALLOWED_VERIFICATION_EXTS.includes(ext)
+  ) return cb(null, true);
+
+  cb(new Error('Invalid file type for seller verification documents: only JPG, PNG or WebP images are allowed'));
+};
+
 let upload;
 
 if (IS_CLOUD) {
   upload = multer({
     storage: multer.memoryStorage(),
+    fileFilter,
     limits: { fileSize: 10 * 1024 * 1024, files: 3 }
   });
 } else {
-  const uploadRoot = path.join(__dirname, '..', 'uploads', 'seller-verification');
+  // ID documents live OUTSIDE the public static root (see server.js /uploads).
+  // They are served only via GET /api/verification-files (admin / owning seller).
+  const uploadRoot = path.join(__dirname, '..', 'uploads-private', 'seller-verification');
   fs.mkdirSync(uploadRoot, { recursive: true });
 
   upload = multer({
@@ -38,19 +59,10 @@ if (IS_CLOUD) {
         cb(null, `${file.fieldname}-${uniqueSuffix}${ext}`);
       }
     }),
+    fileFilter,
     limits: { fileSize: 10 * 1024 * 1024, files: 3 }
   });
 }
-
-const fileFilter = (req, file, cb) => {
-  const isImage = file.mimetype.startsWith('image/');
-  const isPdf = file.mimetype === 'application/pdf';
-
-  if (file.fieldname === 'idDocument' && (isImage || isPdf)) return cb(null, true);
-  if ((file.fieldname === 'photo' || file.fieldname === 'faceVerification') && isImage) return cb(null, true);
-
-  cb(new Error('Invalid file type for seller verification documents'));
-};
 
 const uploadSellerVerification = upload.fields([
   { name: 'idDocument', maxCount: 1 },

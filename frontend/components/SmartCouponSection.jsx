@@ -20,9 +20,11 @@ export default function SmartCouponSection({
   subtotal = 0,
   totalItems = 0,
   appliedCoupon = null,
+  appliedCoupons = null,
   couponDiscount = 0,
   onApplyCoupon,
   onClearCoupon,
+  onClearCouponCode,
 }) {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -67,32 +69,54 @@ export default function SmartCouponSection({
     }
   };
 
+  // Phase 4 — applied vouchers: up to 1 platform + 1 seller per order.
+  const appliedList = appliedCoupons?.length
+    ? appliedCoupons
+    : (appliedCoupon ? [appliedCoupon] : []);
+  const hasPlatform = appliedList.some((c) => (c.kind || 'platform') === 'platform');
+  const hasSeller = appliedList.some((c) => (c.kind || 'platform') === 'seller');
+
   // If a coupon is currently applied
-  if (appliedCoupon) {
+  if (appliedList.length) {
     return (
       <div className="mt-4 rounded-2xl border border-green-200 bg-green-50/80 p-4 text-slate-800 shadow-sm transition-all space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-green-500 text-white font-bold text-lg">
-              ✓
+        {appliedList.map((c) => (
+          <div key={c.code} className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white font-bold text-lg">
+                ✓
+              </div>
+              <div>
+                <p className="font-bold text-green-800 text-sm">
+                  {c.code} Applied{' '}
+                  <span className="ml-1 rounded-full bg-brand-700/10 px-2 py-0.5 text-[10px] font-black uppercase text-brand-700">
+                    {(c.kind || 'platform') === 'seller' ? 'Seller voucher' : 'Platform voucher'}
+                  </span>
+                </p>
+                <p className="text-xs text-green-700 font-medium">
+                  {(c.kind || 'platform') === 'seller'
+                    ? 'Discounts only this seller’s items in your order'
+                    : 'Discounts your whole order'}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="font-bold text-green-800 text-sm">
-                {appliedCoupon.code} Applied
-              </p>
-              <p className="text-xs text-green-700 font-medium">
-                You saved ৳{couponDiscount.toFixed(0)} • Only 1 coupon redeemable per order
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => (onClearCouponCode ? onClearCouponCode(c.code) : onClearCoupon?.())}
+              className="rounded-lg border border-green-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:border-rose-200"
+            >
+              Remove
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClearCoupon}
-            className="rounded-lg border border-green-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:border-rose-200"
-          >
-            Remove
-          </button>
-        </div>
+        ))}
+        <p className="text-xs text-green-700 font-medium pt-1 border-t border-green-200">
+          You saved ৳{couponDiscount.toFixed(0)} • Up to 1 platform + 1 seller voucher per order
+          {!hasPlatform && ' • You can still add a platform voucher'}
+          {!hasSeller && ' • You can still add a seller voucher'}
+        </p>
+        <Link href="/vouchers" className="inline-block text-xs font-bold text-brand-700 underline hover:text-brand-800">
+          Browse the Voucher Centre →
+        </Link>
       </div>
     );
   }
@@ -145,7 +169,9 @@ export default function SmartCouponSection({
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
           <span>🎟</span> Available Offers & Coupons
         </h3>
-        {loading && <span className="text-xs text-slate-400">Loading offers...</span>}
+        <Link href="/vouchers" className="text-xs font-bold text-brand-700 underline hover:text-brand-800">
+          Voucher Centre →
+        </Link>
       </div>
 
       {/* Prominent "Almost Eligible" Banner if close to unlocking */}
@@ -168,7 +194,7 @@ export default function SmartCouponSection({
           <div className="mt-2 flex items-center justify-between">
             <div className="h-2 w-2/3 overflow-hidden rounded-full bg-amber-200/80">
               <div
-                className="h-full rounded-full bg-amber-500 transition-all duration-500"
+                className="h-full rounded-full bg-mango-500 transition-all duration-500"
                 style={{ width: `${closestCoupon.totalProgress}%` }}
               />
             </div>
@@ -194,7 +220,7 @@ export default function SmartCouponSection({
                 key={c.code}
                 className={`group relative overflow-hidden rounded-xl border p-3.5 transition-all ${
                   c.isEligible
-                    ? 'border-green-300 bg-gradient-to-r from-green-50/90 via-emerald-50/40 to-white shadow-sm hover:border-green-400'
+                    ? 'border-green-300 bg-brand-50 shadow-sm hover:border-green-400'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
                 style={{
@@ -208,7 +234,7 @@ export default function SmartCouponSection({
                       <span className="font-mono text-xs font-black tracking-wide text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                         {c.code}
                       </span>
-                      <span className="text-xs font-bold text-orange-600">
+                      <span className="text-xs font-bold text-mango-600">
                         {c.type === 'percentage'
                           ? `${c.value}% OFF${c.maxDiscount ? ` (up to ৳${c.maxDiscount})` : ''}`
                           : `৳${c.value} OFF`}
@@ -226,7 +252,7 @@ export default function SmartCouponSection({
                       type="button"
                       disabled={isApplyingThis}
                       onClick={() => handleApply(c.code)}
-                      className="flex-shrink-0 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-95 disabled:opacity-50"
+                      className="flex-shrink-0 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-800 active:scale-95 disabled:opacity-50"
                     >
                       {isApplyingThis ? 'Applying...' : 'Apply Coupon'}
                     </button>
@@ -285,7 +311,7 @@ export default function SmartCouponSection({
                       {/* Progress bar */}
                       <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-orange-400 to-amber-500 transition-all duration-500"
+                          className="h-full rounded-full bg-mango-500 transition-all duration-500"
                           style={{
                             width: `${c.totalProgress}%`,
                             animation: 'coupon-bar-fill 0.6s ease-out',
@@ -321,7 +347,7 @@ export default function SmartCouponSection({
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value.toUpperCase())}
             placeholder="Enter promo code"
-            className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-bold uppercase outline-none focus:border-orange-400 focus:ring-1 focus:ring-orange-300"
+            className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-bold uppercase outline-none focus:border-mango-500 focus:ring-1 focus:ring-mango-500/30"
           />
           <button
             type="submit"

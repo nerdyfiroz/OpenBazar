@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useStore } from './StoreProvider';
 import { resolveImageSrc } from '../utils/resolveImageSrc';
 import SmartImage from './SmartImage';
+import { DELIVERY } from '../utils/delivery';
+import { getLang, t } from '../utils/i18n';
 
 export default function CartDrawer() {
   const router = useRouter();
@@ -14,11 +16,14 @@ export default function CartDrawer() {
     closeCartDrawer,
     updateQuantity,
     removeFromCart,
+    clearCart,
     couponDiscount,
   } = useStore();
+  const [lang, setLangState] = useState('en');
+  useEffect(() => { setLangState(getLang()); }, []);
 
   const totalItems = cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const freeShippingThreshold = 4; // 4 items for free delivery
+  const freeShippingThreshold = DELIVERY.freeDeliveryMinItems; // free delivery threshold from delivery.js
   const itemsRemainingForFreeDelivery = Math.max(0, freeShippingThreshold - totalItems);
   const progressPercent = Math.min(100, (totalItems / freeShippingThreshold) * 100);
 
@@ -56,9 +61,9 @@ export default function CartDrawer() {
           <div className="flex items-center gap-2">
             <span className="text-xl">🛍️</span>
             <h2 className="text-lg font-extrabold text-slate-900">
-              Shopping Bag
+              {t('shoppingBag', lang)}
               {totalItems > 0 && (
-                <span className="ml-2 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-600">
+                <span className="ml-2 rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-bold text-brand-700">
                   {totalItems} {totalItems === 1 ? 'item' : 'items'}
                 </span>
               )}
@@ -74,19 +79,19 @@ export default function CartDrawer() {
         </div>
 
         {/* Free Delivery Meter */}
-        <div className="bg-gradient-to-r from-indigo-50/80 via-blue-50/60 to-purple-50/80 px-6 py-3.5 border-b border-indigo-100/60">
+        <div className="bg-brand-50 px-6 py-3.5 border-b border-brand-100">
           <div className="flex items-center justify-between text-xs font-semibold">
-            <span className="text-indigo-900 flex items-center gap-1.5">
+            <span className="text-brand-900 flex items-center gap-1.5">
               <span>🚚</span>
               {itemsRemainingForFreeDelivery === 0
                 ? '🎉 Congratulations! You unlocked FREE Delivery!'
                 : `Add ${itemsRemainingForFreeDelivery} more ${itemsRemainingForFreeDelivery === 1 ? 'item' : 'items'} for FREE Delivery`}
             </span>
-            <span className="font-bold text-indigo-600">{Math.round(progressPercent)}%</span>
+            <span className="font-bold text-brand-700">{Math.round(progressPercent)}%</span>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-indigo-200/50">
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-brand-200/60">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-blue-500 to-emerald-400 transition-all duration-500 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-brand-700 to-mango-500 transition-all duration-500 ease-out"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
@@ -99,7 +104,7 @@ export default function CartDrawer() {
               <div className="w-20 h-20 rounded-full bg-slate-50 flex items-center justify-center text-4xl mb-4 shadow-inner">
                 🛒
               </div>
-              <h3 className="text-base font-bold text-slate-800 mb-1">Your bag is currently empty</h3>
+              <h3 className="text-base font-bold text-slate-800 mb-1">{t('yourBagEmpty', lang)}</h3>
               <p className="text-xs text-slate-500 max-w-[220px] mb-6 leading-relaxed">
                 Discover trending gadgets, fashion, and lifestyle deals on OpenBazar.
               </p>
@@ -109,9 +114,9 @@ export default function CartDrawer() {
                   closeCartDrawer();
                   router.push('/category');
                 }}
-                className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:shadow-lg transition"
+                className="rounded-xl bg-brand-700 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-brand-800 hover:shadow-lg transition"
               >
-                Start Exploring Deals →
+                {t('startShopping', lang)} →
               </button>
             </div>
           ) : (
@@ -140,7 +145,7 @@ export default function CartDrawer() {
                         <Link
                           href={`/product/${item._id}`}
                           onClick={closeCartDrawer}
-                          className="font-bold text-xs text-slate-800 hover:text-indigo-600 line-clamp-2 leading-snug"
+                          className="font-bold text-xs text-slate-800 hover:text-brand-700 line-clamp-2 leading-snug"
                         >
                           {item.name}
                         </Link>
@@ -217,22 +222,22 @@ export default function CartDrawer() {
           <div className="border-t border-slate-200/80 bg-slate-50/60 p-6 space-y-3">
             <div className="space-y-1.5 text-xs text-slate-600">
               <div className="flex justify-between">
-                <span>Subtotal</span>
+                <span>{t('subtotal', lang)}</span>
                 <span className="font-bold text-slate-900">৳{subtotal.toFixed(2)}</span>
               </div>
               {couponDiscount > 0 && (
                 <div className="flex justify-between text-emerald-600 font-semibold">
-                  <span>Coupon Discount</span>
+                  <span>{t('couponDiscount', lang)}</span>
                   <span>−৳{couponDiscount.toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between text-[11px] text-slate-500">
-                <span>Estimated Shipping</span>
-                <span>Calculated at checkout</span>
+                <span>{t('estimatedShipping', lang)}</span>
+                <span>{t('calculatedAtCheckout', lang)}</span>
               </div>
               <div className="flex justify-between border-t border-slate-200/80 pt-2 text-sm font-extrabold text-slate-900">
-                <span>Estimated Total</span>
-                <span className="text-base font-black text-indigo-600">
+                <span>{t('estimatedTotal', lang)}</span>
+                <span className="text-base font-black text-mango-600">
                   ৳{Math.max(0, subtotal - couponDiscount).toFixed(2)}
                 </span>
               </div>
@@ -246,9 +251,9 @@ export default function CartDrawer() {
                   closeCartDrawer();
                   router.push('/checkout');
                 }}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:scale-[1.01] active:scale-[0.99] transition duration-200"
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-mango-500 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-mango-500/25 hover:bg-mango-600 hover:shadow-mango-500/40 hover:scale-[1.01] active:scale-[0.99] transition duration-200"
               >
-                <span>Proceed to Checkout</span>
+                <span>{t('proceedToCheckout', lang)}</span>
                 <span className="text-lg">→</span>
               </button>
 
@@ -260,7 +265,15 @@ export default function CartDrawer() {
                 }}
                 className="w-full rounded-xl border border-slate-200/90 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100/80 transition"
               >
-                View Full Cart & Apply Coupons
+                {t('viewCart', lang)}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => clearCart()}
+                className="w-full rounded-xl border border-slate-200/90 bg-white py-2.5 text-xs font-bold text-rose-500 hover:bg-rose-50 transition"
+              >
+                {t('clearCart', lang)}
               </button>
             </div>
 

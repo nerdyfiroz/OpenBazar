@@ -1,31 +1,39 @@
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import MarketplaceLayout from '../components/MarketplaceLayout';
 import { useStore } from '../components/StoreProvider';
 import { resolveImageSrc } from '../utils/resolveImageSrc';
 import SmartImage from '../components/SmartImage';
 import SEO from '../components/SEO';
 import SmartCouponSection from '../components/SmartCouponSection';
+import { DELIVERY, deliveryFeeFor, deliveryLine, deliveryChargeFor } from '../utils/delivery';
+import { getLang, t } from '../utils/i18n';
 
 export default function Cart() {
   const {
     cart,
     subtotal,
     coupon,
+    coupons,
     couponDiscount,
     updateQuantity,
     removeFromCart,
     applyCoupon,
-    clearCoupon
+    clearCoupon,
+    clearCouponCode
   } = useStore();
 
   const [deliveryArea, setDeliveryArea] = useState('dhaka');
+  const [lang, setLangState] = useState('en');
+  useEffect(() => { setLangState(getLang()); }, []);
 
   const totalItems = cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
 
-  const baseDeliveryCharge = totalItems > 0 ? (deliveryArea === 'dhaka' ? 70 : 120) : 0;
-  const deliveryDiscountRate = totalItems >= 4 ? 1 : totalItems >= 3 ? 0.7 : 0;
-  const deliveryCharge = Number((baseDeliveryCharge * (1 - deliveryDiscountRate)).toFixed(2));
+  const baseDeliveryCharge = totalItems > 0 ? deliveryFeeFor(deliveryArea) : 0;
+  // Phase 4 — Choice items count toward free delivery (3+ Choice items).
+  const choiceItems = cart.reduce((sum, item) => sum + (item.isChoice ? Number(item.quantity || 0) : 0), 0);
+  const deliveryCharge = deliveryChargeFor({ division: deliveryArea, totalItems, choiceItems });
+  const deliveryDiscountRate = baseDeliveryCharge > 0 ? 1 - deliveryCharge / baseDeliveryCharge : 0;
 
   const total = subtotal - couponDiscount + deliveryCharge;
 
@@ -34,10 +42,10 @@ export default function Cart() {
       <SEO title="Cart" description="View items in your shopping cart." canonical="/cart" noindex />
       <main className="mx-auto grid max-w-7xl gap-4 px-4 py-6 md:grid-cols-[1fr_320px] md:px-6">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 md:p-6">
-          <h1 className="mb-4 text-2xl font-black">Shopping Cart</h1>
+          <h1 className="mb-4 text-2xl font-black">{t('shoppingCart', lang)}</h1>
 
           {!cart.length ? (
-            <p className="text-sm text-slate-600">Your cart is empty. <Link href="/category" className="text-orange-500">Start shopping</Link>.</p>
+            <p className="text-sm text-slate-600">{t('cartEmpty', lang)} <Link href="/category" className="text-mango-600">{t('startShopping', lang)}</Link>.</p>
           ) : (
             <div className="space-y-3">
               {cart.map((item) => (
@@ -53,8 +61,8 @@ export default function Cart() {
                   </div>
                   <div className="min-w-[200px] flex-1">
                     <p className="font-semibold">{item.name}</p>
-                    {item.selectedWeight && <p className="text-xs font-bold text-orange-600">Weight: {item.selectedWeight}</p>}
-                    <p className="text-sm text-orange-500">৳{Number(item.unitPrice).toFixed(0)}</p>
+                    {item.selectedWeight && <p className="text-xs font-bold text-mango-600">Weight: {item.selectedWeight}</p>}
+                    <p className="text-sm text-mango-600">৳{Number(item.unitPrice).toFixed(0)}</p>
                   </div>
                   <div className="flex items-center gap-1 rounded-lg border border-slate-200 p-1">
                     <button
@@ -94,7 +102,7 @@ export default function Cart() {
                       +
                     </button>
                   </div>
-                  <button type="button" onClick={() => removeFromCart(item.cartKey || item._id)} className="text-sm font-semibold text-rose-500">Remove</button>
+                  <button type="button" onClick={() => removeFromCart(item.cartKey || item._id)} className="text-sm font-semibold text-rose-500">{t('remove', lang)}</button>
                 </article>
               ))}
             </div>
@@ -102,43 +110,45 @@ export default function Cart() {
         </section>
 
         <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-4 md:p-6">
-          <h2 className="text-lg font-bold">Order Summary</h2>
+          <h2 className="text-lg font-bold">{t('orderSummary', lang)}</h2>
           <div className="mt-3 rounded-lg border border-slate-200 p-3 text-sm">
-            <p className="mb-2 font-semibold">Delivery Area</p>
+            <p className="mb-2 font-semibold">{t('deliveryArea', lang)}</p>
             <select className="input" value={deliveryArea} onChange={(e) => setDeliveryArea(e.target.value)}>
-              <option value="dhaka">Dhaka (৳70)</option>
-              <option value="outside">Outside Dhaka (৳120)</option>
+              <option value="dhaka">{deliveryLine('dhaka')}</option>
+              <option value="outside">{deliveryLine('outside')}</option>
             </select>
             <p className="mt-2 text-xs text-slate-600">
               {totalItems > 0 ? (
-                totalItems >= 4
-                  ? '4+ items: 100% delivery discount applied.'
+                totalItems >= DELIVERY.freeDeliveryMinItems
+                  ? `${DELIVERY.freeDeliveryMinItems}+ items: 100% delivery discount applied.`
                   : totalItems >= 3
-                    ? '3 items: 70% delivery discount applied.'
+                    ? `3 items: ${DELIVERY.threeItemDiscountPercent}% delivery discount applied.`
                     : 'Buy at least 3 items to get a delivery discount.'
               ) : 'Cart is empty.'}
             </p>
           </div>
 
           <div className="mt-3 space-y-2 text-sm">
-            <p className="flex justify-between"><span>Subtotal</span><span>৳{subtotal.toFixed(2)}</span></p>
-            {totalItems > 0 && <p className="flex justify-between"><span>Base Delivery</span><span>৳{baseDeliveryCharge.toFixed(2)}</span></p>}
-            {totalItems > 0 && deliveryDiscountRate > 0 && <p className="flex justify-between text-green-600"><span>Delivery Discount</span><span>-৳{(baseDeliveryCharge - deliveryCharge).toFixed(2)}</span></p>}
-            <p className="flex justify-between"><span>Total Delivery</span><span>{deliveryCharge === 0 ? 'Free' : `৳${deliveryCharge.toFixed(2)}`}</span></p>
-            {couponDiscount > 0 && <p className="flex justify-between text-green-600"><span>Coupon Discount</span><span>-৳{couponDiscount.toFixed(2)}</span></p>}
-            <p className="flex justify-between border-t pt-2 font-bold"><span>Total</span><span>৳{Math.max(0, total).toFixed(2)}</span></p>
+            <p className="flex justify-between"><span>{t('subtotal', lang)}</span><span>৳{subtotal.toFixed(2)}</span></p>
+            {totalItems > 0 && <p className="flex justify-between"><span>{t('baseDelivery', lang)}</span><span>৳{baseDeliveryCharge.toFixed(2)}</span></p>}
+            {totalItems > 0 && deliveryDiscountRate > 0 && <p className="flex justify-between text-green-600"><span>{t('deliveryDiscount', lang)}</span><span>-৳{(baseDeliveryCharge - deliveryCharge).toFixed(2)}</span></p>}
+            <p className="flex justify-between"><span>{t('delivery', lang)}</span><span>{deliveryCharge === 0 ? t('free', lang) : `৳${deliveryCharge.toFixed(2)}`}</span></p>
+            {couponDiscount > 0 && <p className="flex justify-between text-green-600"><span>{t('couponDiscount', lang)}</span><span>-৳{couponDiscount.toFixed(2)}</span></p>}
+            <p className="flex justify-between border-t pt-2 font-bold"><span>{t('total', lang)}</span><span>৳{Math.max(0, total).toFixed(2)}</span></p>
           </div>
 
           <SmartCouponSection
             subtotal={subtotal}
             totalItems={totalItems}
             appliedCoupon={coupon}
+            appliedCoupons={coupons}
             couponDiscount={couponDiscount}
             onApplyCoupon={applyCoupon}
             onClearCoupon={clearCoupon}
+            onClearCouponCode={clearCouponCode}
           />
 
-          <Link href="/checkout" className="mt-4 block rounded-xl bg-orange-500 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-orange-600">Proceed to Checkout</Link>
+          <Link href="/checkout" className="btn-primary mt-4 block text-center">{t('proceedToCheckout', lang)}</Link>
         </aside>
       </main>
     </MarketplaceLayout>
